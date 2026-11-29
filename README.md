@@ -55,7 +55,8 @@ is the list (`node scripts/build-official.mjs` rebuilds the JSON).
 A spell no recipe teaches sits in a **bubble** of about four spells of its
 school and level. The first bubbles of each school are open from the start.
 Learn any one spell in a bubble and the next bubble on that path opens; the
-rest of the bubble stays open too. Rules → `learning.bubbles` sets the size
+rest of the bubble stays open too. A spell you got some other way (a gift, a
+level-up pick) opens the rest of its own bubble. Rules → `learning.bubbles` sets the size
 or turns bubbles off (back to "know 2 spells of its school one level lower").
 
 ## Spell requirements

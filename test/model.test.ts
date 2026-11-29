@@ -38,6 +38,17 @@ test('Model: the study table for a 3rd-level spell is 13 / 7 / 5 days, 250 / 250
   assert.match(none.missing.join(), /learn a spell in the .+ bubble/);
 });
 
+test('Model: a known spell opens the rest of its own bubble, even when the bubble before it is unknown', () => {
+  const b = emptyBook();
+  const c = wizard();
+  c.known.push({ id: 'srd:misty-step', how: 'gift' });
+  const t = tree(b, c);
+  const all = [...t.schools.flatMap((g) => g.spells), ...t.hybrids];
+  const mine = all.filter((s) => s.bubble === all.find((s) => s.id === 'srd:misty-step')!.bubble && s.id !== 'srd:misty-step');
+  assert.ok(mine.length >= 1);
+  assert.ok(mine.every((s) => s.status === 'learn'), mine.map((s) => `${s.name}: ${s.status}`).join(', '));
+});
+
 test('Model: study, fail, long rest, learn; the scroll; pause and resume', () => {
   const b = emptyBook();
   const c = wizard();
