@@ -4,7 +4,7 @@
 // Node and the backend in ./backend.ts only loads and saves.
 import srdFile from '../data/srd-5.2.1-spells.json' with { type: 'json' };
 import officialFile from '../data/official-spells.json' with { type: 'json' };
-import { bubbleOf, bubbleOpen, makeBubbles, type Bubble } from '../engine/bubbles.ts';
+import { bubbleNear, bubbleNeed, bubbleOf, bubbleOpen, makeBubbles, type Bubble } from '../engine/bubbles.ts';
 import {
   PLAN_COSTS, STUDY_SOURCES, checkSpellRules, complexity, dailyProgress, extraRecipeSpells, finalCheckDC, gradeFinalCheck, highestSpellLevel, isHybrid,
   learnGates, lineMastery, multiclassHighest, multiclassPool, poolFor, quoteCast, resolveRules, scroll as scrollRule, studyCoin, studyDays, studyPoints, upcastCost,
@@ -162,7 +162,7 @@ export interface Bubbles { list: Bubble[]; of: Map<string, Bubble>; byId: Map<st
 export function bubblesOf(b: Book): Bubbles | null {
   const r = rulesOf(b);
   if (!r.learning.bubbles?.on) return null;
-  const list = makeBubbles(spells(b).map((s) => ({ id: s.id, name: s.name, level: s.level, school: s.school || 'Others', lines: linesOf(b, s) })), r.learning.bubbles.size);
+  const list = makeBubbles(spells(b).map((s) => ({ id: s.id, name: s.name, level: s.level, school: s.school || 'Others', lines: linesOf(b, s), text: s.text ?? '' })), r.learning.bubbles.size);
   return { list, of: bubbleOf(list), byId: new Map(list.map((x) => [x.id, x])) };
 }
 
@@ -195,7 +195,7 @@ export function gateText(m: LearnMissing): string {
     case 'source': return `study it ${m.allowed.map((s) => (s === 'alone' ? 'alone' : `with a ${s}`)).join(' or ')}`;
     case 'research': return 'a research project (the DM decides)';
     case 'mastery': return `${m.line} mastery ${m.need} (has ${m.have})`;
-    case 'bubble': return `learn a spell in the ${m.name}`;
+    case 'bubble': return `learn ${m.name}`;
   }
 }
 
@@ -212,9 +212,9 @@ export function studyPlan(b: Book, c: Character, spellId: string, source: StudyS
   const bub = (() => {
     const x = bs?.of.get(s.id);
     if (!bs || !x) return null;
-    return { b: x, parent: x.parent ? bs.byId.get(x.parent) ?? null : null, open: bubbleOpen(x, bs.byId, known) };
+    return { b: x, parent: x.parent ? bs.byId.get(x.parent) ?? null : null, need: x.parent ? bubbleNeed(x, bs.byId) : '', open: bubbleOpen(x, bs.byId, known) };
   })();
-  if (bub) { rc.id = `bubble:${bub.b.id}`; rc.byName = [bub.parent ? `a spell in the ${bub.parent.name}` : `${s.school}: a first bubble, open from the start`]; }
+  if (bub) { rc.id = `bubble:${bub.b.id}`; rc.byName = [bub.parent ? bub.need : `${s.school}: open from the start`]; }
   const lines = linesOf(b, s);
   const hybrid = isHybrid(lines);
   const cx = complexity(s.level, costs, s.manaCost ?? null);
@@ -225,7 +225,7 @@ export function studyPlan(b: Book, c: Character, spellId: string, source: StudyS
   const mastery = lineMastery(c.known, (id) => { const k = all.get(id); return k ? linesOf(b, k) : []; }, r);
   let arcanaDC: number | null = null;
   for (const g of learnGates({
-    bubble: bub ? { open: bub.open, parent: bub.parent?.name ?? '' } : undefined,
+    bubble: bub ? { open: bub.open, parent: bub.need } : undefined,
     spellLevel: s.level, castCost: upcastCost(s.level, s.level, costs, r, s.manaCost ?? null), knownRecipeLevels: rc.levels, highest: highest(c), casterLevel: c.level,
     abilityScore: c.score, poolMax: poolMax(c, r), source, research: false, arcanaPassed: false,
     hybridMastery: hybrid ? Object.fromEntries(lines.map((l) => [l, mastery[l] ?? 0])) : undefined,
@@ -241,7 +241,7 @@ export function studyPlan(b: Book, c: Character, spellId: string, source: StudyS
     materials: coin.materials, mentorFee: coin.mentorFee,
     gold: Object.fromEntries(STUDY_SOURCES.map((x) => { const g = studyCoin(cx, x, r); return [x, g.materials + g.mentorFee]; })) as StudyPlan['gold'],
     finalDC: finalCheckDC(s.level, r), checkBonus: checkBonus(c), scrollPoints: scrollRule(s.level, needed, r).points,
-    bubble: bub ? { id: bub.b.id, name: bub.b.name, open: bub.open, parent: bub.parent?.name ?? null } : null,
+    bubble: bub ? { id: bub.b.id, name: bub.b.name, open: bub.open, parent: bub.parent ? bub.need : null } : null,
   };
 }
 
@@ -281,10 +281,10 @@ export function tree(b: Book, c: Character | null): TreeData {
       missing = p.missing;
       from = p.recipe?.prereqs ?? [];
       // Dark until the character is near it: a spell above what they can cast, a recipe with none of its spells known,
-      // or a bubble two or more steps away (the bubble before it is not open either).
+      // or a bubble two or more steps away (nothing that opens it is open either).
       const bb = p.bubble ? bs?.byId.get(p.bubble.id) : undefined;
       const far = s.level > highest(c) + 1 || (p.recipe?.id.startsWith('recipe:') && b.recipes.find((x) => x.result === s.id)!.prereqs.every((q) => !known.has(q)))
-        || (!!bb && !p.bubble!.open && !!bb.parent && !bubbleOpen(bs!.byId.get(bb.parent)!, bs!.byId, knownIds));
+        || (!!bb && !bubbleNear(bb, bs!.byId, knownIds));
       status = p.canStart ? 'learn' : far ? 'dark' : 'locked';
     }
     const bid = !b.recipes.some((x) => x.result === s.id) ? bs?.of.get(s.id)?.id : undefined;

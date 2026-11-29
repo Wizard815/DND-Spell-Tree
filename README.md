@@ -52,12 +52,16 @@ school, class lists and book. Their descriptions are in the books. Settings →
 Spell books turns any book off for your table; `scripts/data/official-spells.txt`
 is the list (`node scripts/build-official.mjs` rebuilds the JSON).
 
-A spell no recipe teaches sits in a **bubble** of about four spells of its
-school and level. The first bubbles of each school are open from the start.
-Learn any one spell in a bubble and the next bubble on that path opens; the
-rest of the bubble stays open too. A spell you got some other way (a gift, a
-level-up pick) opens the rest of its own bubble. Rules → `learning.bubbles` sets the size
-or turns bubbles off (back to "know 2 spells of its school one level lower").
+A spell no recipe teaches sits on its school's **path**, level by level.
+Spells of a school and level that share a theme (an element such as fire, or
+healing) sit together in a **bubble**; the rest stand alone. The first ones of
+each school are open from the start. Learn a spell and the next ones on its
+path open. A themed spell is also opened by the same theme one level lower in
+another school, so fire evocation leads into fire conjuration and healing
+crosses every school. A spell you got some other way (a gift, a level-up pick)
+opens the rest of its own bubble. Rules → `learning.bubbles` sets the most
+spells in a bubble or turns this off (back to "know 2 spells of its school one
+level lower").
 
 ## Spell requirements
 

@@ -35,18 +35,26 @@ test('Model: the study table for a 3rd-level spell is 13 / 7 / 5 days, 250 / 250
   assert.deepEqual(studyPlan(b, own, 'srd:fireball', 'text').days, { alone: 10, text: 5, mentor: 4 });
   assert.deepEqual(studyPlan(b, { ...c, className: 'Cleric' }, 'srd:fireball', 'text').days, { alone: 13, text: 7, mentor: 5 }, 'no penalty off the list');
   const none = studyPlan(b, wizard(), 'srd:fireball');
-  assert.match(none.missing.join(), /learn a spell in the .+ bubble/);
+  assert.match(none.missing.join(), /^learn /);
 });
 
 test('Model: a known spell opens the rest of its own bubble, even when the bubble before it is unknown', () => {
   const b = emptyBook();
   const c = wizard();
-  c.known.push({ id: 'srd:misty-step', how: 'gift' });
-  const t = tree(b, c);
-  const all = [...t.schools.flatMap((g) => g.spells), ...t.hybrids];
-  const mine = all.filter((s) => s.bubble === all.find((s) => s.id === 'srd:misty-step')!.bubble && s.id !== 'srd:misty-step');
-  assert.ok(mine.length >= 1);
-  assert.ok(mine.every((s) => s.status === 'learn'), mine.map((s) => `${s.name}: ${s.status}`).join(', '));
+  const pick = tree(b, c).bubbles!.find((x) => x.level === 2 && x.spells.length >= 2 && !x.links?.length)!;
+  c.known.push({ id: pick.spells[0], how: 'gift' });
+  const all = (() => { const t = tree(b, c); return [...t.schools.flatMap((g) => g.spells), ...t.hybrids]; })();
+  const mine = all.filter((s) => pick.spells.slice(1).includes(s.id));
+  assert.ok(mine.length >= 1 && mine.every((s) => s.status === 'learn'), mine.map((s) => `${s.name}: ${s.status}`).join(', '));
+});
+
+test('Model: spells of a theme bubble together, the rest stand alone, and healing crosses schools', () => {
+  const t = tree(emptyBook(), wizard());
+  const bs = t.bubbles!;
+  const alone = bs.filter((x) => x.spells.length === 1).length;
+  assert.ok(alone > bs.length / 2, `${alone} of ${bs.length} stand alone`);
+  assert.ok(bs.some((x) => x.theme === 'Fire' && x.spells.length > 1), 'fire bubbles');
+  assert.ok(bs.some((x) => x.theme === 'Healing' && x.links?.length), 'healing paths cross schools');
 });
 
 test('Model: study, fail, long rest, learn; the scroll; pause and resume', () => {
