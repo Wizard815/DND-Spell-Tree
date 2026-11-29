@@ -305,7 +305,7 @@ export function tree(b: Book, c: Character | null): TreeData {
   const flat = out.filter((x) => !x.hybrid);
   const names = [...new Set(flat.map((x) => x.school))].sort((a, b2) => (a === 'Others' ? 1 : b2 === 'Others' ? -1 : a.localeCompare(b2)));
   const counts = Object.fromEntries(['known', 'gift', 'studying', 'stopped', 'learn', 'locked', 'hidden', 'dark'].map((k) => [k, out.filter((x) => x.status === k).length]));
-  return { engine: true, schools: names.map((name) => ({ name, spells: flat.filter((x) => x.school === name) })), hybrids: out.filter((x) => x.hybrid), counts, ...(bs ? { bubbles: bs.list } : {}) };
+  return { engine: true, schools: names.map((name) => ({ name, spells: flat.filter((x) => x.school === name) })), hybrids: out.filter((x) => x.hybrid), counts, ...(c ? { studyDays: c.studies.reduce((t, x) => t + (x.days ?? 0), 0) } : {}), ...(bs ? { bubbles: bs.list } : {}) };
 }
 
 // ---- changing a character (each returns what changed; the caller saves the book) -----------------------------
