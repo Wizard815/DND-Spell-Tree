@@ -38,7 +38,7 @@ export interface Character {
   /** Mana now; null means a full pool. */
   mana: number | null;
   abilities: { silent: boolean; dual: boolean };
-  /** What they learn faster, as the GM set it: class lists, schools or themes ("Divination", "Healing"). Empty or missing: their class lists. */
+  /** What they also learn faster, besides their class lists, as the GM set it: class lists, schools or themes ("Divination" for a Sage, "Healing"). */
   affinity?: string[];
   known: Known[];
   studies: LocalStudy[];
@@ -249,11 +249,13 @@ export function studyPlan(b: Book, c: Character, spellId: string, source: StudyS
 
 /**
  * Whether a character learns a spell faster (learning.classDiscount): on their own class list ("Wizard",
- * "Wizard 6 / Paladin 4"), or on what the GM set for them instead (affinity: class lists, schools, themes).
+ * "Wizard 6 / Paladin 4"), or on what the GM added for them (affinity: class lists, schools, themes).
  */
 export function ownClass(b: Book, c: Character | null | undefined, spellId: string): boolean {
   const text = String(c?.className ?? '').toLowerCase();
   const s = spellMap(b).get(spellId);
+  const onClass = !!text.trim() && !!s && (s.classes ?? []).some((x) => { const w = String(x).toLowerCase().replace(/[^a-z ]/g, ''); return !!w && new RegExp(`\\b${w}\\b`).test(text); });
+  if (onClass) return true;
   if (s && c?.affinity?.length) {
     const want = new Set(c.affinity.map((x) => x.trim().toLowerCase()));
     const th = themesOf({ id: s.id, name: s.name, level: s.level, school: s.school || 'Others', lines: linesOf(b, s), text: s.text ?? '' });

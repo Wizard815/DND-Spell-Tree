@@ -55,8 +55,8 @@ Spell books turns any book off for your table; `scripts/data/official-spells.txt
 is the list (`node scripts/build-official.mjs` rebuilds the JSON).
 
 A spell no recipe teaches sits on its school's **path**, level by level.
-Spells of a school and level that share a theme (an element such as fire, or
-healing) sit together in a **bubble**; the rest stand alone. The first ones of
+Spells of a school and level that share a theme (an element such as fire, healing, or
+what they do: moving, protecting, the mind, the senses, summoning, illusions) sit together in a **bubble**; the rest stand alone. The first ones of
 each school are open from the start. Learn a spell and the next ones on its
 path open. A themed spell is also opened by the same theme one level lower in
 another school, so fire evocation leads into fire conjuration and healing
