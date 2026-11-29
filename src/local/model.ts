@@ -4,7 +4,7 @@
 // Node and the backend in ./backend.ts only loads and saves.
 import srdFile from '../data/srd-5.2.1-spells.json' with { type: 'json' };
 import officialFile from '../data/official-spells.json' with { type: 'json' };
-import { bubbleNear, bubbleNeed, bubbleOf, bubbleOpen, makeBubbles, type Bubble } from '../engine/bubbles.ts';
+import { bubbleNear, bubbleNeed, bubbleOf, bubbleOpen, makeBubbles, themesOf, type Bubble } from '../engine/bubbles.ts';
 import {
   PLAN_COSTS, STUDY_SOURCES, checkSpellRules, complexity, dailyProgress, extraRecipeSpells, finalCheckDC, gradeFinalCheck, highestSpellLevel, isHybrid,
   learnGates, lineMastery, multiclassHighest, multiclassPool, poolFor, quoteCast, resolveRules, scroll as scrollRule, studyCoin, studyDays, studyPoints, upcastCost,
@@ -38,6 +38,8 @@ export interface Character {
   /** Mana now; null means a full pool. */
   mana: number | null;
   abilities: { silent: boolean; dual: boolean };
+  /** What they learn faster, as the GM set it: class lists, schools or themes ("Divination", "Healing"). Empty or missing: their class lists. */
+  affinity?: string[];
   known: Known[];
   studies: LocalStudy[];
   log: LogEntry[];
@@ -245,10 +247,18 @@ export function studyPlan(b: Book, c: Character, spellId: string, source: StudyS
   };
 }
 
-/** Whether a spell is on the character's own class list ("Wizard", "Wizard 6 / Paladin 4"): it needs fewer study points (learning.classDiscount). */
+/**
+ * Whether a character learns a spell faster (learning.classDiscount): on their own class list ("Wizard",
+ * "Wizard 6 / Paladin 4"), or on what the GM set for them instead (affinity: class lists, schools, themes).
+ */
 export function ownClass(b: Book, c: Character | null | undefined, spellId: string): boolean {
   const text = String(c?.className ?? '').toLowerCase();
   const s = spellMap(b).get(spellId);
+  if (s && c?.affinity?.length) {
+    const want = new Set(c.affinity.map((x) => x.trim().toLowerCase()));
+    const th = themesOf({ id: s.id, name: s.name, level: s.level, school: s.school || 'Others', lines: linesOf(b, s), text: s.text ?? '' });
+    return [...(s.classes ?? []), s.school ?? '', ...th].some((x) => want.has(String(x).toLowerCase()));
+  }
   return !!text.trim() && !!s && (s.classes ?? []).some((x) => { const w = String(x).toLowerCase().replace(/[^a-z ]/g, ''); return !!w && new RegExp(`\\b${w}\\b`).test(text); });
 }
 

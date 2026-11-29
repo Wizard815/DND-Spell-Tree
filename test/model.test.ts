@@ -106,3 +106,13 @@ test('Model: an Alexandria profile brings its recipes and lines by name', () => 
   assert.deepEqual(p.recipe!.prereqs, ['Fire Bolt', 'Burning Hands']);
   assert.ok(p.missing.includes('know Fire Bolt'));
 });
+
+test('Model: the GM can set what a character learns faster: class lists, schools or themes', () => {
+  const b = emptyBook();
+  const c = { ...wizard(), className: 'Fighter' };
+  const base = studyPlan(b, c, 'srd:revivify').needed;
+  const healer = { ...c, affinity: ['Healing'] };
+  assert.ok(studyPlan(b, healer, 'srd:revivify').needed < base, 'a theme');
+  assert.ok(studyPlan(b, { ...c, affinity: ['Abjuration'] }, 'srd:counterspell').needed < studyPlan(b, c, 'srd:counterspell').needed, 'a school');
+  assert.equal(studyPlan(b, healer, 'srd:counterspell').needed, studyPlan(b, c, 'srd:counterspell').needed, 'nothing else changes');
+});
