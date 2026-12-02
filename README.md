@@ -45,7 +45,7 @@ world and shows that world's tree.
   Settings (the same `spellRules` JSON an Alexandria world uses), or import a
   DM's Alexandria spell rules profile with its recipes and lines.
 
-## Spell books and bubbles
+## Spell books and the Weaving bench
 
 The app has every official 5e spell: the 339 SRD 5.2.1 spells with their text,
 and 188 more from the other books (Player's Handbook, Xanathar's, Tasha's,
@@ -54,7 +54,18 @@ school, class lists and book. Their descriptions are in the books. Settings →
 Spell books turns any book off for your table; `scripts/data/official-spells.txt`
 is the list (`node scripts/build-official.mjs` rebuilds the JSON).
 
-A spell no recipe teaches sits on its school's **path**, level by level.
+A spell no recipe teaches is **found on the Weaving bench** (Tree → Weaving
+bench): lay two spells you know side by side and weave. One must share the new
+spell's school and the other its theme (an element such as fire, healing, or
+what it does: moving, protecting, the mind and so on); a spell with no theme
+takes two of its school. The result is at most one level above the higher of
+the two, and never above what you can cast. A found recipe is kept, and you
+learn the spell by study as usual. A miss gives a hint about what is close.
+You get 4 weaves a long rest. Cantrips and 1st-level spells need no weave. The
+tree then shows your own map: what you know, study and found. Rules →
+`learning.weave` changes the numbers or turns the bench off.
+
+With the bench off, a spell no recipe teaches sits on its school's **path**, level by level.
 Spells of a school and level that share a theme (an element such as fire, healing, or
 what they do: moving, protecting, the mind, the senses, summoning, illusions) sit together in a **bubble**; the rest stand alone. The first ones of
 each school are open from the start. Learn a spell and the next ones on its

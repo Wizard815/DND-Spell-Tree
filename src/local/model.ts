@@ -4,13 +4,14 @@
 // Node and the backend in ./backend.ts only loads and saves.
 import srdFile from '../data/srd-5.2.1-spells.json' with { type: 'json' };
 import officialFile from '../data/official-spells.json' with { type: 'json' };
+import { weave as weaveSpells, type WeaveSpell } from '../engine/weave.ts';
 import { bubbleNear, bubbleNeed, bubbleOf, bubbleOpen, makeBubbles, themesOf, type Bubble } from '../engine/bubbles.ts';
 import {
   PLAN_COSTS, STUDY_SOURCES, checkSpellRules, complexity, dailyProgress, extraRecipeSpells, finalCheckDC, gradeFinalCheck, highestSpellLevel, isHybrid,
   learnGates, lineMastery, multiclassHighest, multiclassPool, poolFor, quoteCast, resolveRules, scroll as scrollRule, studyCoin, studyDays, studyPoints, upcastCost,
   type CastQuote, type CasterType, type LearnMissing, type SpellRules, type StudySource,
 } from '../engine/rules.ts';
-import type { CheckOut, SpellDetail, Study, StudyPlan, TreeData, TreeSpell } from '../tree/types.ts';
+import type { BenchState, CheckOut, SpellDetail, Study, StudyPlan, TreeData, TreeSpell, WeaveOutcome } from '../tree/types.ts';
 
 // ---- data ----------------------------------------------------------------------------------------------------
 
@@ -23,6 +24,8 @@ export interface Spell extends SpellDetail {
 export interface Known { id: string; how: 'learned' | 'gift' }
 export interface LogEntry { at: string; kind: 'cast' | 'mana' | 'rest' | 'study' | 'learn'; note: string; amount?: number }
 export interface LocalStudy extends Omit<Study, 'name' | 'perDay' | 'daysLeft'> { createdAt: string }
+/** A pair tried on the Weaving bench: what it made (a found recipe) or the hint it gave. */
+export interface Weave { id: string; a: string; b: string; result: string | null; hint: string; at: string }
 export interface CastMemory { turnLeveled: number; surgeUsed: boolean; echo: Record<string, number>; highUsed: string[] }
 export type Ability = 'int' | 'wis' | 'cha';
 
@@ -44,6 +47,9 @@ export interface Character {
   studies: LocalStudy[];
   log: LogEntry[];
   cast: CastMemory;
+  /** The Weaving bench: every pair tried, and weaves used since the last long rest. */
+  weaves?: Weave[];
+  weavesUsed?: number;
 }
 
 export interface Recipe { result: string; prereqs: string[] }
@@ -168,6 +174,53 @@ export function bubblesOf(b: Book): Bubbles | null {
   return { list, of: bubbleOf(list), byId: new Map(list.map((x) => [x.id, x])) };
 }
 
+// ---- the Weaving bench (learning.weave) ------------------------------------------------------------------------
+
+/** The weave rules, or null when the bench is off. */
+export const weaveRulesOf = (b: Book) => { const w = rulesOf(b).learning.weave; return w?.on ? w : null; };
+const weaveSpell = (b: Book, s: Spell): WeaveSpell => ({ id: s.id, name: s.name, level: s.level, school: s.school || 'Others', lines: linesOf(b, s), text: s.text ?? '' });
+const pairKey = (a: string, b: string) => [a, b].sort().join('+');
+/** The pair that found a spell's recipe for this character (the first one), if any. */
+export const foundRecipe = (c: Character, spellId: string) => (c.weaves ?? []).find((w) => w.result === spellId) ?? null;
+
+export function benchState(b: Book, c: Character): BenchState {
+  const w = weaveRulesOf(b);
+  const all = spellMap(b);
+  const nm = (id: string) => all.get(id)?.name ?? id;
+  const known = new Set(c.known.map((k) => k.id));
+  const used = c.weavesUsed ?? 0;
+  const list = c.weaves ?? [];
+  return {
+    on: !!w, perRest: w?.perRest ?? 0, used, left: w ? (w.perRest > 0 ? Math.max(0, w.perRest - used) : null) : 0, step: w?.step ?? 1, openLevel: w?.openLevel ?? 0, cap: highest(c),
+    found: list.filter((x) => x.result).map((x) => ({ id: x.id, a: nm(x.a), b: nm(x.b), spellId: x.result!, name: nm(x.result!), level: all.get(x.result!)?.level ?? 0, learned: known.has(x.result!) })),
+    tried: list.filter((x) => !x.result).map((x) => ({ id: x.id, a: nm(x.a), b: nm(x.b), hint: x.hint })),
+  };
+}
+
+/** Weave two known spells. A pair that found a recipe gives it again for free; a miss may be tried again later. */
+export function weaveAt(b: Book, c: Character, aId: string, bId: string): WeaveOutcome {
+  const w = weaveRulesOf(b);
+  if (!w) throw new Error('The Weaving bench is off');
+  const all = spellMap(b);
+  const known = new Set(c.known.map((k) => k.id));
+  const [a, bb] = [aId, bId].map((id) => { const s = all.get(id); if (!s || !known.has(id)) throw new Error(`${s?.name ?? 'That spell'} is not one this character knows`); return s; });
+  if (a.id === bb.id) throw new Error('Lay two different spells on the bench');
+  c.weaves ??= [];
+  const key = pairKey(a.id, bb.id);
+  const before = c.weaves.find((x) => pairKey(x.a, x.b) === key);
+  if (before?.result) return { again: true, result: { spellId: before.result, name: all.get(before.result)?.name ?? before.result, level: all.get(before.result)?.level ?? 0 }, hint: before.hint, bench: benchState(b, c) };
+  if (w.perRest > 0 && (c.weavesUsed ?? 0) >= w.perRest) throw new Error(`No weaves left: ${w.perRest} a long rest`);
+  // Open levels need no weave; spells a recipe teaches come by the recipe; known and found ones are not found twice.
+  const seen = new Set([...known, ...c.weaves.map((x) => x.result).filter((x): x is string => !!x)]);
+  const pool = spells(b).filter((s) => s.level > w.openLevel && !seen.has(s.id) && !b.recipes.some((r) => r.result === s.id)).map((s) => weaveSpell(b, s));
+  const out = weaveSpells(weaveSpell(b, a), weaveSpell(b, bb), pool, highest(c), w);
+  c.weavesUsed = (c.weavesUsed ?? 0) + 1;
+  const row: Weave = { id: before?.id ?? newId('wv_'), a: a.id, b: bb.id, result: out.result?.id ?? null, hint: out.hint ?? '', at: now() };
+  if (before) Object.assign(before, row); else c.weaves.push(row);
+  log(c, { kind: 'study', note: out.result ? `Wove ${a.name} + ${bb.name}: found the recipe of ${out.result.name}` : `Wove ${a.name} + ${bb.name}: nothing (${out.hint})` });
+  return { again: false, result: out.result ? { spellId: out.result.id, name: out.result.name, level: out.result.level } : null, hint: out.hint ?? '', bench: benchState(b, c) };
+}
+
 /**
  * What teaches a spell: a recipe the book has for it, else its school. With
  * the school, the spells counted for the tier gate are the known spells of
@@ -209,8 +262,17 @@ export function studyPlan(b: Book, c: Character, spellId: string, source: StudyS
   const costs = costsOf(b);
   const known = new Set(c.known.map((k) => k.id));
   const rc = recipeFor(b, s, all, known);
+  // The Weaving bench: a spell no recipe teaches is learned once its recipe is found (or it is at an open level).
+  const wv = rc.id.startsWith('school:') ? weaveRulesOf(b) : null;
+  const found = wv ? foundRecipe(c, s.id) : null;
+  const wOpen = !!wv && !found && s.level <= wv.openLevel;
+  if (wv) {
+    rc.id = found ? `weave:${found.id}` : 'weave:open';
+    rc.byName = [found ? `${all.get(found.a)?.name ?? found.a} + ${all.get(found.b)?.name ?? found.b}` : s.level === 0 ? 'open: cantrips need no weave' : `open: level ${s.level} spells need no weave`];
+    rc.levels = found ? [found.a, found.b].map((x) => all.get(x)?.level ?? 0) : [];
+  }
   // Taught by its school: with bubbles, its bubble opens once a spell in the one before it is known.
-  const bs = rc.id.startsWith('school:') ? (bubbles === undefined ? bubblesOf(b) : bubbles) : null;
+  const bs = rc.id.startsWith('school:') && !wv ? (bubbles === undefined ? bubblesOf(b) : bubbles) : null;
   const bub = (() => {
     const x = bs?.of.get(s.id);
     if (!bs || !x) return null;
@@ -224,10 +286,15 @@ export function studyPlan(b: Book, c: Character, spellId: string, source: StudyS
   const missing: string[] = [];
   if (known.has(s.id)) missing.push('already known');
   for (const m of rc.missingSpells) missing.push(`know ${m}`);
+  if (wv && !found && !wOpen) {
+    missing.push('weave it first: find its recipe on the Weaving bench');
+    if (s.level > highest(c)) missing.push(gateText({ kind: 'level', spellLevel: s.level, highest: highest(c) }));
+  }
   const mastery = lineMastery(c.known, (id) => { const k = all.get(id); return k ? linesOf(b, k) : []; }, r);
   let arcanaDC: number | null = null;
   for (const g of learnGates({
-    bubble: bub ? { open: bub.open, parent: bub.need } : undefined,
+    // A woven recipe is its own gate: weaving it took the spells the count gate would ask for.
+    bubble: bub ? { open: bub.open, parent: bub.need } : wv ? { open: true, parent: '' } : undefined,
     spellLevel: s.level, castCost: upcastCost(s.level, s.level, costs, r, s.manaCost ?? null), knownRecipeLevels: rc.levels, highest: highest(c), casterLevel: c.level,
     abilityScore: c.score, poolMax: poolMax(c, r), source, research: false, arcanaPassed: false,
     hybridMastery: hybrid ? Object.fromEntries(lines.map((l) => [l, mastery[l] ?? 0])) : undefined,
@@ -237,7 +304,8 @@ export function studyPlan(b: Book, c: Character, spellId: string, source: StudyS
   const gate = r.learning.gates[Math.max(0, Math.min(9, s.level))];
   const coin = studyCoin(cx, source, r);
   return {
-    spellId: s.id, name: s.name, level: s.level, recipe: { id: rc.id, prereqs: rc.byName }, source, lab, hybrid, missing, canStart: missing.length === 0, arcanaDC, needed,
+    spellId: s.id, name: s.name, level: s.level, recipe: { id: rc.id, prereqs: rc.byName }, source, lab, hybrid, missing: [...new Set(missing)], canStart: missing.length === 0, arcanaDC, needed,
+    ...(wv ? { weave: { found: !!found, from: found ? [all.get(found.a)?.name ?? found.a, all.get(found.b)?.name ?? found.b] : [], open: wOpen } } : {}),
     perDay: dailyProgress(source, lab, r),
     days: Object.fromEntries(STUDY_SOURCES.map((x) => [x, gate.sources.includes(x) ? studyDays(needed, 0, dailyProgress(x, lab, r)) : null])) as StudyPlan['days'],
     materials: coin.materials, mentorFee: coin.mentorFee,
@@ -274,7 +342,8 @@ export function studyView(b: Book, x: LocalStudy, c?: Character | null): Study {
 /** Every spell, by school (Others last), hybrids apart, each with its status for this character. */
 export function tree(b: Book, c: Character | null): TreeData {
   const all = spells(b);
-  const bs = bubblesOf(b);
+  const wv = weaveRulesOf(b);
+  const bs = wv ? null : bubblesOf(b);
   const knownIds = new Set((c?.known ?? []).map((k) => k.id));
   const known = new Map((c?.known ?? []).map((k) => [k.id, k.how]));
   const open = new Map((c?.studies ?? []).filter((x) => x.status !== 'learned').map((x) => [x.spellId, x]));
@@ -292,6 +361,11 @@ export function tree(b: Book, c: Character | null): TreeData {
       const p = studyPlan(b, c, s.id, 'alone', false, bs);
       missing = p.missing;
       from = p.recipe?.prereqs ?? [];
+      if (p.weave) {
+        // The Weaving bench: a spell shows once its recipe is found, or at an open level; the rest stay dark.
+        status = !p.weave.found && !p.weave.open ? 'dark' : p.canStart ? 'learn' : 'locked';
+        return { id: s.id, name: s.name, level: s.level, school: s.school || 'Others', lines, hybrid: isHybrid(lines), status, missing, from: p.weave.from };
+      }
       // Dark until the character is near it: a spell above what they can cast, a recipe with none of its spells known,
       // or a bubble two or more steps away (nothing that opens it is open either).
       const bb = p.bubble ? bs?.byId.get(p.bubble.id) : undefined;
@@ -305,7 +379,7 @@ export function tree(b: Book, c: Character | null): TreeData {
   const flat = out.filter((x) => !x.hybrid);
   const names = [...new Set(flat.map((x) => x.school))].sort((a, b2) => (a === 'Others' ? 1 : b2 === 'Others' ? -1 : a.localeCompare(b2)));
   const counts = Object.fromEntries(['known', 'gift', 'studying', 'stopped', 'learn', 'locked', 'hidden', 'dark'].map((k) => [k, out.filter((x) => x.status === k).length]));
-  return { engine: true, schools: names.map((name) => ({ name, spells: flat.filter((x) => x.school === name) })), hybrids: out.filter((x) => x.hybrid), counts, ...(c ? { studyDays: c.studies.reduce((t, x) => t + (x.days ?? 0), 0) } : {}), ...(bs ? { bubbles: bs.list } : {}) };
+  return { engine: true, schools: names.map((name) => ({ name, spells: flat.filter((x) => x.school === name) })), hybrids: out.filter((x) => x.hybrid), counts, ...(c ? { studyDays: c.studies.reduce((t, x) => t + (x.days ?? 0), 0) } : {}), ...(bs ? { bubbles: bs.list } : {}), ...(wv ? { weave: true } : {}) };
 }
 
 // ---- changing a character (each returns what changed; the caller saves the book) -----------------------------
@@ -443,6 +517,7 @@ export function rest(b: Book, c: Character, kind: 'short' | 'long') {
     c.cast.highUsed = [];
     c.mana = null;
     for (const x of c.studies) x.waitLongRest = false;
+    c.weavesUsed = 0;
   }
   log(c, { kind: 'rest', note: kind === 'long' ? `Long rest: mana full (${poolMax(c, r)})` : 'Short rest' });
 }

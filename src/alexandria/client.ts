@@ -45,5 +45,7 @@ export function alexandriaBackend(l: Link): TreeBackend {
     check: (sid, d20) => c('POST', `/study/${sid}/check`, d20 === undefined ? {} : { d20 }),
     scrollCast: (sid) => c('POST', `/study/${sid}/scroll-cast`),
     stop: (sid) => c('POST', `/study/${sid}/stop`),
+    bench: () => c('GET', '/weave'),
+    weave: (a, b) => c('POST', '/weave', { a, b }),
   };
 }
