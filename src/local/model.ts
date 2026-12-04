@@ -4,7 +4,7 @@
 // Node and the backend in ./backend.ts only loads and saves.
 import srdFile from '../data/srd-5.2.1-spells.json' with { type: 'json' };
 import officialFile from '../data/official-spells.json' with { type: 'json' };
-import { componentOf, fitsComponent, weave as weaveSpells, weaveReach, type Catalyst, type WeaveSpell } from '../engine/weave.ts';
+import { costlyOf, matchComponents, weavesPerDay, weave as weaveSpells, weaveReach, type Catalyst, type WeaveSpell } from '../engine/weave.ts';
 import { bubbleNear, bubbleNeed, bubbleOf, bubbleOpen, makeBubbles, themesOf, type Bubble } from '../engine/bubbles.ts';
 import {
   PLAN_COSTS, STUDY_SOURCES, checkSpellRules, complexity, dailyProgress, extraRecipeSpells, finalCheckDC, gradeFinalCheck, highestSpellLevel, isHybrid,
@@ -37,6 +37,8 @@ export interface Character {
   castingAbility: Ability;
   /** The spellcasting ability score (INT, WIS or CHA). */
   score: number | null;
+  /** The Intelligence score when the casting ability is not INT (weaves a day: INT modifier + 1). */
+  intScore?: number | null;
   casterLevels: Partial<Record<Exclude<CasterType, 'none'>, number>>;
   /** Mana now; null means a full pool. */
   mana: number | null;
@@ -181,7 +183,7 @@ export function bubblesOf(b: Book): Bubbles | null {
 
 /** The weave rules, or null when the bench is off. */
 export const weaveRulesOf = (b: Book) => { const w = rulesOf(b).learning.weave; return w?.on ? w : null; };
-const weaveSpell = (b: Book, s: Spell): WeaveSpell => ({ id: s.id, name: s.name, level: s.level, school: s.school || 'Others', lines: linesOf(b, s), text: s.text ?? '', cost: weaveRulesOf(b)?.catalyst !== false && (s as any).materialCost ? componentOf((s as any).material, (s as any).materialConsumed) : null });
+const weaveSpell = (b: Book, s: Spell): WeaveSpell => ({ id: s.id, name: s.name, level: s.level, school: s.school || 'Others', lines: linesOf(b, s), text: s.text ?? '', cost: weaveRulesOf(b)?.catalyst !== false && (s as any).materialCost ? costlyOf((s as any).material, (s as any).materialConsumed, rulesOf(b).components?.minGp)[0] ?? null : null });
 
 /** Add an item the character carries (or more of one with the same name). */
 export function addItem(c: Character, name: string, qty = 1, note = ''): Item {
@@ -200,15 +202,22 @@ export function removeItem(c: Character, itemId: string, qty = Infinity) {
   it.qty -= Math.min(it.qty, qty);
   if (it.qty <= 0) c.items = (c.items ?? []).filter((x) => x.id !== itemId);
 }
-/** A gold-cost component for casting (rules.components.costly): a matching item must be carried, and is used up when the spell consumes it. */
+/** The character's Intelligence score: the casting score for an INT caster, else the one set for it; null when unknown. */
+export const intOf = (c: Character): number | null => (c.castingAbility === 'int' ? c.score : c.intScore ?? null);
+/**
+ * The gold-cost components for casting (rules.components.costly, worth minGp+): a matching item must be carried for each
+ * one (Clone: the diamond and the vessel), and each one the spell consumes is used up.
+ */
 export function castComponent(b: Book, c: Character, s: Spell): { name: string; used: boolean } | null {
-  if (!rulesOf(b).components?.costly || !(s as any).materialCost) return null;
-  const k = componentOf((s as any).material, (s as any).materialConsumed);
-  if (!k) return null;
-  const it = (c.items ?? []).find((x) => x.qty > 0 && fitsComponent(k, x));
-  if (!it) throw new Error(`${s.name} needs ${k.what} worth ${k.gp.toLocaleString('en-US')}+ GP to cast (mana does not stand in for it)`);
-  if (k.consumed) removeItem(c, it.id, 1);
-  return { name: it.name, used: k.consumed };
+  const r = rulesOf(b);
+  if (!r.components?.costly || !(s as any).materialCost) return null;
+  const cs = costlyOf((s as any).material, (s as any).materialConsumed, r.components.minGp);
+  if (!cs.length) return null;
+  const m = matchComponents(cs, c.items ?? []);
+  if (!m.ok) throw new Error(`${s.name} needs ${m.missing.what} worth ${m.missing.gp.toLocaleString('en-US')}+ GP to cast (mana does not stand in for it)`);
+  const used = m.picks.filter((p) => p.c.consumed);
+  for (const p of used) removeItem(c, p.item.id, 1);
+  return { name: (used.length ? used : m.picks).map((p) => p.item.name).join(', '), used: used.length > 0 };
 }
 const pairKey = (a: string, b: string) => [a, b].sort().join('+');
 /** The pair that found a spell's recipe for this character (the first one), if any. */
@@ -221,8 +230,9 @@ export function benchState(b: Book, c: Character): BenchState {
   const known = new Set(c.known.map((k) => k.id));
   const used = c.weavesUsed ?? 0;
   const list = c.weaves ?? [];
+  const perDay = w ? weavesPerDay(w, intOf(c)) : 0;
   return {
-    on: !!w, perRest: w?.perRest ?? 0, used, left: w ? (w.perRest > 0 ? Math.max(0, w.perRest - used) : null) : 0, step: w?.step ?? 1, openLevel: w?.openLevel ?? 0, cap: highest(c),
+    on: !!w, perRest: perDay ?? 0, limit: w?.limit ?? 'int', used, left: w ? (perDay ? Math.max(0, perDay - used) : null) : 0, step: w?.step ?? 1, openLevel: w?.openLevel ?? 0, cap: highest(c),
     mana: !!w?.mana, manaNow: manaNow(c, rulesOf(b)), costs: costsOf(b), catalyst: w?.catalyst !== false, items: w?.catalyst !== false ? (c.items ?? []).map((x) => ({ ...x })) : [],
     found: list.filter((x) => x.result).map((x) => ({ id: x.id, a: nm(x.a), b: nm(x.b), spellId: x.result!, name: nm(x.result!), level: all.get(x.result!)?.level ?? 0, learned: known.has(x.result!) })),
     tried: list.filter((x) => !x.result).map((x) => ({ id: x.id, a: nm(x.a), b: nm(x.b), hint: x.hint })),
@@ -241,7 +251,8 @@ export function weaveAt(b: Book, c: Character, aId: string, bId: string, catalys
   const key = pairKey(a.id, bb.id);
   const before = c.weaves.find((x) => pairKey(x.a, x.b) === key);
   if (before?.result) return { again: true, result: { spellId: before.result, name: all.get(before.result)?.name ?? before.result, level: all.get(before.result)?.level ?? 0 }, hint: before.hint, bench: benchState(b, c) };
-  if (w.perRest > 0 && (c.weavesUsed ?? 0) >= w.perRest) throw new Error(`No weaves left: ${w.perRest} a long rest`);
+  const perDay = weavesPerDay(w, intOf(c));
+  if (perDay && (c.weavesUsed ?? 0) >= perDay) throw new Error(`No weaves left today: ${perDay} a day${w.limit !== 'fixed' && intOf(c) !== null ? ' (INT modifier + 1)' : ''}, back on a long rest`);
   let catalyst: Catalyst | null = null;
   if (catalystId) { const it = (c.items ?? []).find((x) => x.id === catalystId); if (!it) throw new Error('That item is not one this character carries'); catalyst = it; }
   // The weave's price: the mana of a spell of the level it reaches (nothing when only open levels are in reach).

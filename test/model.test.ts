@@ -135,6 +135,10 @@ test('Model: the Weaving bench finds a recipe from two known spells, then it is 
   // One weave: a 2nd-level spell (no higher than they cast), its recipe kept.
   const bench0 = benchState(b, c);
   assert.deepEqual([bench0.left, bench0.cap, bench0.perRest], [4, 2, 4]);
+  // Weaves a day: INT modifier + 1 (INT 16: 4), at least 1; a cleric uses the Intelligence set for them, else the fixed 4.
+  assert.equal(benchState(b, newCharacter('Cleric', { castingAbility: 'wis', score: 18, intScore: 8 })).perRest, 1);
+  assert.equal(benchState(b, newCharacter('Cleric', { castingAbility: 'wis', score: 18, intScore: 14 })).perRest, 3);
+  assert.equal(benchState(b, newCharacter('Cleric', { castingAbility: 'wis', score: 18 })).perRest, 4);
   const w = weaveAt(b, c, id('Magic Missile'), id('Scorching Ray'));
   assert.ok(w.result && w.result.level === 2, `wove ${w.result?.name}`);
   assert.equal(w.bench.left, 3);

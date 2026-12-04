@@ -49,12 +49,12 @@ try {
     // The Weaving bench: Scorching Ray + Shatter find the recipe of a 3rd-level spell (Daylight: the pair always picks the same one).
     await page.getByRole('button', { name: 'Weaving bench' }).click();
     const bench = page.getByRole('region', { name: 'Weaving bench' });
-    await bench.getByText(/Weaves left 4 of 4/).waitFor();
+    await bench.getByText(/Weaves left today 4 of 4 \(INT mod \+ 1\)/).waitFor();
     await page.getByRole('button', { name: 'Scorching Ray', exact: true }).click();
     await page.getByRole('button', { name: 'Shatter', exact: true }).click();
     await bench.getByRole('button', { name: 'Weave' }).click();
     await bench.getByText(/Daylight: you found its recipe/).waitFor();
-    await bench.getByText(/Weaves left 3 of 4/).waitFor();
+    await bench.getByText(/Weaves left today 3 of 4/).waitFor();
     if (shots) await page.screenshot({ path: `${shots}/bench-${vp.width}.png`, fullPage: false });
     // Back on the tree it can be learned: the study table is the plan's.
     // Find it by search (Enter opens it), and its node is on the character's map.

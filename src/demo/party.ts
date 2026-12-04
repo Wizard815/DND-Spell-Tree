@@ -22,7 +22,7 @@ export function demoParty(b: Book): Character[] {
   cast(b, lyra, 'srd:shield');
   lyra.cast.turnLeveled = 0;
 
-  const oren = newCharacter('Brother Oren Stoneward', { className: 'Cleric', level: 5, castingAbility: 'wis', score: 16, casterLevels: { full: 5 } });
+  const oren = newCharacter('Brother Oren Stoneward', { className: 'Cleric', level: 5, castingAbility: 'wis', score: 16, intScore: 12, casterLevels: { full: 5 } });
   oren.known = ids('sacred-flame guidance spare-the-dying thaumaturgy cure-wounds bless healing-word guiding-bolt shield-of-faith command spiritual-weapon aid lesser-restoration');
   addItem(oren, 'Holy symbol'); addItem(oren, 'Diamond (300 gp)'); addItem(oren, 'Diamond dust (100 gp)');
   cast(b, oren, 'srd:spiritual-weapon');
@@ -30,7 +30,7 @@ export function demoParty(b: Book): Character[] {
   cast(b, oren, 'srd:bless');
   oren.cast.turnLeveled = 0;
 
-  const kael = newCharacter('Kael Brightwater', { className: 'Paladin', level: 6, castingAbility: 'cha', score: 16, casterLevels: { half: 6 } });
+  const kael = newCharacter('Kael Brightwater', { className: 'Paladin', level: 6, castingAbility: 'cha', score: 16, intScore: 10, casterLevels: { half: 6 } });
   kael.known = ids('bless cure-wounds shield-of-faith divine-favor command aid find-steed');
   addItem(kael, 'Holy symbol');
   kael.abilities.silent = true;

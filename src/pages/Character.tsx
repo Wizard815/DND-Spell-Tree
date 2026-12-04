@@ -45,6 +45,7 @@ function Sheet({ store, c }: { store: Store; c: Character }) {
           <label>Casting ability<select value={c.castingAbility} onChange={(e) => set((x) => { x.castingAbility = e.target.value as Ability; })}>
             <option value="int">Intelligence</option><option value="wis">Wisdom</option><option value="cha">Charisma</option></select></label>
           <label>Score<input type="number" min={1} max={30} value={c.score ?? ''} onChange={(e) => set((x) => { x.score = e.target.value === '' ? null : num(e.target.value, 1, 30); })} /></label>
+          {c.castingAbility !== 'int' && <label title="Weaves a day on the Weaving bench: Intelligence modifier + 1, at least 1.">Intelligence<input type="number" min={1} max={30} value={c.intScore ?? ''} placeholder="10" onChange={(e) => set((x) => { x.intScore = e.target.value === '' ? null : num(e.target.value, 1, 30); })} /></label>}
         </div>
         <fieldset className="grid">
           <legend>Caster levels <span className="muted tiny">(a wizard is full, a paladin half, an eldritch knight third)</span></legend>

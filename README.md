@@ -61,7 +61,7 @@ what it does: moving, protecting, the mind and so on); a spell with no theme
 takes two of its school. The result is at most one level above the higher of
 the two, and never above what you can cast. A found recipe is kept, and you
 learn the spell by study as usual. A miss gives a hint about what is close.
-A weave costs the mana of a spell of the level it reaches, so weave on a rest day. A spell with a gold-cost component (Revivify's diamond worth 300+ GP) needs that item on the bench as a catalyst (kept), and again to cast (used up when the spell consumes it): add it under Character → Items. You get 4 weaves a long rest. Cantrips and 1st-level spells need no weave. The
+A weave costs the mana of a spell of the level it reaches, so weave on a rest day. A spell with a gold-cost component (Revivify's diamond worth 300+ GP) needs that item on the bench as a catalyst (kept), and again to cast (used up when the spell consumes it): add it under Character → Items. You get your Intelligence modifier + 1 weaves a day (at least 1), back on a long rest; a cleric or paladin sets an Intelligence score on the Character page. A spell with more than one costly component (Clone, Legend Lore) needs an item for each. Cantrips and 1st-level spells need no weave. The
 tree then shows your own map: what you know, study and found. Rules →
 `learning.weave` changes the numbers or turns the bench off.
 
