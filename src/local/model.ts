@@ -4,7 +4,7 @@
 // Node and the backend in ./backend.ts only loads and saves.
 import srdFile from '../data/srd-5.2.1-spells.json' with { type: 'json' };
 import officialFile from '../data/official-spells.json' with { type: 'json' };
-import { weave as weaveSpells, type WeaveSpell } from '../engine/weave.ts';
+import { componentOf, fitsComponent, weave as weaveSpells, weaveReach, type Catalyst, type WeaveSpell } from '../engine/weave.ts';
 import { bubbleNear, bubbleNeed, bubbleOf, bubbleOpen, makeBubbles, themesOf, type Bubble } from '../engine/bubbles.ts';
 import {
   PLAN_COSTS, STUDY_SOURCES, checkSpellRules, complexity, dailyProgress, extraRecipeSpells, finalCheckDC, gradeFinalCheck, highestSpellLevel, isHybrid,
@@ -50,7 +50,10 @@ export interface Character {
   /** The Weaving bench: every pair tried, and weaves used since the last long rest. */
   weaves?: Weave[];
   weavesUsed?: number;
+  /** What the character carries that matters to spells: catalysts for the bench, components for casting ("Diamond (300 gp)"). */
+  items?: Item[];
 }
+export interface Item { id: string; name: string; qty: number; note?: string }
 
 export interface Recipe { result: string; prereqs: string[] }
 export interface Line { name: string; spells: string[] }
@@ -178,7 +181,35 @@ export function bubblesOf(b: Book): Bubbles | null {
 
 /** The weave rules, or null when the bench is off. */
 export const weaveRulesOf = (b: Book) => { const w = rulesOf(b).learning.weave; return w?.on ? w : null; };
-const weaveSpell = (b: Book, s: Spell): WeaveSpell => ({ id: s.id, name: s.name, level: s.level, school: s.school || 'Others', lines: linesOf(b, s), text: s.text ?? '' });
+const weaveSpell = (b: Book, s: Spell): WeaveSpell => ({ id: s.id, name: s.name, level: s.level, school: s.school || 'Others', lines: linesOf(b, s), text: s.text ?? '', cost: weaveRulesOf(b)?.catalyst !== false && (s as any).materialCost ? componentOf((s as any).material, (s as any).materialConsumed) : null });
+
+/** Add an item the character carries (or more of one with the same name). */
+export function addItem(c: Character, name: string, qty = 1, note = ''): Item {
+  const nm = name.replace(/\s+/g, ' ').trim().slice(0, 120);
+  if (!nm) throw new Error('Name the item');
+  c.items ??= [];
+  const cur = c.items.find((x) => x.name.toLowerCase() === nm.toLowerCase());
+  if (cur) { cur.qty += Math.max(1, Math.floor(qty)); return cur; }
+  const it: Item = { id: newId('it_'), name: nm, qty: Math.max(1, Math.floor(qty)), ...(note ? { note } : {}) };
+  c.items.push(it);
+  return it;
+}
+export function removeItem(c: Character, itemId: string, qty = Infinity) {
+  const it = (c.items ?? []).find((x) => x.id === itemId);
+  if (!it) throw new Error('Item not found');
+  it.qty -= Math.min(it.qty, qty);
+  if (it.qty <= 0) c.items = (c.items ?? []).filter((x) => x.id !== itemId);
+}
+/** A gold-cost component for casting (rules.components.costly): a matching item must be carried, and is used up when the spell consumes it. */
+export function castComponent(b: Book, c: Character, s: Spell): { name: string; used: boolean } | null {
+  if (!rulesOf(b).components?.costly || !(s as any).materialCost) return null;
+  const k = componentOf((s as any).material, (s as any).materialConsumed);
+  if (!k) return null;
+  const it = (c.items ?? []).find((x) => x.qty > 0 && fitsComponent(k, x));
+  if (!it) throw new Error(`${s.name} needs ${k.what} worth ${k.gp.toLocaleString('en-US')}+ GP to cast (mana does not stand in for it)`);
+  if (k.consumed) removeItem(c, it.id, 1);
+  return { name: it.name, used: k.consumed };
+}
 const pairKey = (a: string, b: string) => [a, b].sort().join('+');
 /** The pair that found a spell's recipe for this character (the first one), if any. */
 export const foundRecipe = (c: Character, spellId: string) => (c.weaves ?? []).find((w) => w.result === spellId) ?? null;
@@ -192,13 +223,14 @@ export function benchState(b: Book, c: Character): BenchState {
   const list = c.weaves ?? [];
   return {
     on: !!w, perRest: w?.perRest ?? 0, used, left: w ? (w.perRest > 0 ? Math.max(0, w.perRest - used) : null) : 0, step: w?.step ?? 1, openLevel: w?.openLevel ?? 0, cap: highest(c),
+    mana: !!w?.mana, manaNow: manaNow(c, rulesOf(b)), costs: costsOf(b), catalyst: w?.catalyst !== false, items: w?.catalyst !== false ? (c.items ?? []).map((x) => ({ ...x })) : [],
     found: list.filter((x) => x.result).map((x) => ({ id: x.id, a: nm(x.a), b: nm(x.b), spellId: x.result!, name: nm(x.result!), level: all.get(x.result!)?.level ?? 0, learned: known.has(x.result!) })),
     tried: list.filter((x) => !x.result).map((x) => ({ id: x.id, a: nm(x.a), b: nm(x.b), hint: x.hint })),
   };
 }
 
 /** Weave two known spells. A pair that found a recipe gives it again for free; a miss may be tried again later. */
-export function weaveAt(b: Book, c: Character, aId: string, bId: string): WeaveOutcome {
+export function weaveAt(b: Book, c: Character, aId: string, bId: string, catalystId: string | null = null): WeaveOutcome {
   const w = weaveRulesOf(b);
   if (!w) throw new Error('The Weaving bench is off');
   const all = spellMap(b);
@@ -210,15 +242,24 @@ export function weaveAt(b: Book, c: Character, aId: string, bId: string): WeaveO
   const before = c.weaves.find((x) => pairKey(x.a, x.b) === key);
   if (before?.result) return { again: true, result: { spellId: before.result, name: all.get(before.result)?.name ?? before.result, level: all.get(before.result)?.level ?? 0 }, hint: before.hint, bench: benchState(b, c) };
   if (w.perRest > 0 && (c.weavesUsed ?? 0) >= w.perRest) throw new Error(`No weaves left: ${w.perRest} a long rest`);
+  let catalyst: Catalyst | null = null;
+  if (catalystId) { const it = (c.items ?? []).find((x) => x.id === catalystId); if (!it) throw new Error('That item is not one this character carries'); catalyst = it; }
+  // The weave's price: the mana of a spell of the level it reaches (nothing when only open levels are in reach).
+  const reach = weaveReach(a, bb, highest(c), w);
+  const price = w.mana && reach > w.openLevel ? costsOf(b)[reach] ?? 0 : 0;
+  const have = manaNow(c, rulesOf(b));
+  if (price && have < price) throw new Error(`Not enough mana: weaving toward level ${reach} costs ${price}, you have ${have}. Weave after a long rest.`);
   // Open levels need no weave; spells a recipe teaches come by the recipe; known and found ones are not found twice.
   const seen = new Set([...known, ...c.weaves.map((x) => x.result).filter((x): x is string => !!x)]);
   const pool = spells(b).filter((s) => s.level > w.openLevel && !seen.has(s.id) && !b.recipes.some((r) => r.result === s.id)).map((s) => weaveSpell(b, s));
-  const out = weaveSpells(weaveSpell(b, a), weaveSpell(b, bb), pool, highest(c), w);
+  const out = weaveSpells(weaveSpell(b, a), weaveSpell(b, bb), pool, highest(c), w, catalyst);
   c.weavesUsed = (c.weavesUsed ?? 0) + 1;
+  if (price) c.mana = have - price;
   const row: Weave = { id: before?.id ?? newId('wv_'), a: a.id, b: bb.id, result: out.result?.id ?? null, hint: out.hint ?? '', at: now() };
   if (before) Object.assign(before, row); else c.weaves.push(row);
-  log(c, { kind: 'study', note: out.result ? `Wove ${a.name} + ${bb.name}: found the recipe of ${out.result.name}` : `Wove ${a.name} + ${bb.name}: nothing (${out.hint})` });
-  return { again: false, result: out.result ? { spellId: out.result.id, name: out.result.name, level: out.result.level } : null, hint: out.hint ?? '', bench: benchState(b, c) };
+  const withC = catalyst ? ` with ${catalyst.name}` : '';
+  log(c, { kind: 'study', ...(price ? { amount: -price } : {}), note: `${out.result ? `Wove ${a.name} + ${bb.name}${withC}: found the recipe of ${out.result.name}` : `Wove ${a.name} + ${bb.name}${withC}: nothing (${out.hint})`}${price ? ` (${price} mana)` : ''}` });
+  return { again: false, mana: price, result: out.result ? { spellId: out.result.id, name: out.result.name, level: out.result.level } : null, hint: out.hint ?? '', bench: benchState(b, c) };
 }
 
 /**
@@ -490,11 +531,12 @@ export function quote(b: Book, c: Character, spellId: string, at?: number): Cast
   return { ...q, spell: s };
 }
 
-export function cast(b: Book, c: Character, spellId: string, at?: number, silent = false): CastQuote & { spell: Spell } {
+export function cast(b: Book, c: Character, spellId: string, at?: number, silent = false): CastQuote & { spell: Spell; component?: { name: string; used: boolean } | null } {
   if (silent && !c.abilities.silent) throw new Error('Silent casting is an ability the DM grants');
   const q = quote(b, c, spellId, at);
   if (!q.allowed) throw new Error(q.reasons.join('; '));
   const r = rulesOf(b);
+  const comp = castComponent(b, c, q.spell);
   c.mana = q.manaAfter;
   if (q.spell.level > 0) {
     c.cast.turnLeveled += 1;
@@ -502,8 +544,8 @@ export function cast(b: Book, c: Character, spellId: string, at?: number, silent
     c.cast.echo[spellId] = (c.cast.echo[spellId] ?? 0) + 1;
     if (r.highLevelLimit.on && q.castLevel >= r.highLevelLimit.fromLevel && !c.cast.highUsed.includes(spellId)) c.cast.highUsed.push(spellId);
   }
-  log(c, { kind: 'cast', amount: -q.cost, note: `${q.spell.name}${q.castLevel > q.spell.level ? ` at level ${q.castLevel}` : ''}${q.surge ? ' (surge)' : ''}${silent ? ' (silent)' : ''}` });
-  return q;
+  log(c, { kind: 'cast', amount: -q.cost, note: `${q.spell.name}${q.castLevel > q.spell.level ? ` at level ${q.castLevel}` : ''}${q.surge ? ' (surge)' : ''}${silent ? ' (silent)' : ''}${comp?.used ? ` (used ${comp.name})` : ''}` });
+  return { ...q, component: comp };
 }
 
 export function newTurn(c: Character) { c.cast.turnLeveled = 0; }

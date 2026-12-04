@@ -46,6 +46,6 @@ export function alexandriaBackend(l: Link): TreeBackend {
     scrollCast: (sid) => c('POST', `/study/${sid}/scroll-cast`),
     stop: (sid) => c('POST', `/study/${sid}/stop`),
     bench: () => c('GET', '/weave'),
-    weave: (a, b) => c('POST', '/weave', { a, b }),
+    weave: (a, b, catalyst) => c('POST', '/weave', { a, b, ...(catalyst ? { catalyst } : {}) }),
   };
 }

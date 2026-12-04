@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { benchState, cast, changeMana, emptyBook, weaveAt, finalCheck, importProfile, newCharacter, rest, scrollCast, spells, startStudy, stopStudy, studyDaysLog, studyPlan, tree } from '../src/local/model.ts';
+import { addItem, benchState, cast, changeMana, emptyBook, weaveAt, finalCheck, importProfile, newCharacter, rest, scrollCast, spells, startStudy, stopStudy, studyDaysLog, studyPlan, tree } from '../src/local/model.ts';
 
 // These tests use the school paths and bubbles; the Weaving bench (on by default) has its own test at the end.
 const pathBook = () => ({ ...emptyBook(), rules: { learning: { weave: { on: false } } } });
@@ -138,6 +138,7 @@ test('Model: the Weaving bench finds a recipe from two known spells, then it is 
   const w = weaveAt(b, c, id('Magic Missile'), id('Scorching Ray'));
   assert.ok(w.result && w.result.level === 2, `wove ${w.result?.name}`);
   assert.equal(w.bench.left, 3);
+  assert.deepEqual([w.mana, w.bench.manaNow], [3, bench0.manaNow! - 3], 'a weave costs the mana of a level 2 spell, the level it reaches');
   const again = weaveAt(b, c, id('Scorching Ray'), id('Magic Missile'));
   assert.equal(again.again, true);
   assert.equal(again.result!.spellId, w.result!.spellId);
@@ -162,4 +163,34 @@ test('Model: the Weaving bench finds a recipe from two known spells, then it is 
   const off = pathBook();
   assert.equal(benchState(off, c).on, false);
   assert.throws(() => weaveAt(off, c, id('Fire Bolt'), id('Magic Missile')), /off/);
+});
+
+test('Model: a weave needs mana; a gold-cost spell takes a catalyst on the bench, and casting uses its component', () => {
+  const b = emptyBook();
+  const id = (n: string) => spells(b).find((s) => s.name === n)!.id;
+  const c = newCharacter('Oren', { level: 5, casterLevels: { full: 5 }, score: 16, castingAbility: 'wis' });
+  c.known.push({ id: id('Revivify'), how: 'learned' }, { id: id('Identify'), how: 'learned' }, { id: id('Fire Bolt'), how: 'learned' }, { id: id('Thunderwave'), how: 'learned' });
+  c.mana = 2;
+  assert.throws(() => weaveAt(b, c, id('Fire Bolt'), id('Thunderwave')), /Not enough mana: weaving toward level 2 costs 3/);
+  rest(b, c, 'long');
+  // Casting: Revivify needs a diamond worth 300+ GP and uses it up; Identify needs a pearl and keeps it.
+  assert.throws(() => cast(b, c, id('Revivify')), /Revivify needs diamond worth 300\+ GP/);
+  addItem(c, 'Small diamond (50 gp)');
+  assert.throws(() => cast(b, c, id('Revivify')), /needs diamond/, 'a diamond worth too little');
+  addItem(c, 'Diamond (300 gp)');
+  addItem(c, 'Pearl');
+  const rv = cast(b, c, id('Revivify'));
+  assert.deepEqual(rv.component, { name: 'Diamond (300 gp)', used: true });
+  assert.equal(c.items!.some((x) => x.name === 'Diamond (300 gp)'), false, 'used up');
+  rest(b, c, 'long');
+  assert.equal(cast(b, c, id('Identify')).component!.used, false);
+  assert.equal(c.items!.find((x) => x.name === 'Pearl')!.qty, 1, 'kept');
+  // The bench lists the items; one laid on it is kept.
+  const pearl = benchState(b, c).items!.find((x) => x.name === 'Pearl')!;
+  weaveAt(b, c, id('Identify'), id('Revivify'), pearl.id);
+  assert.equal(c.items!.find((x) => x.name === 'Pearl')!.qty, 1);
+  assert.throws(() => weaveAt(b, c, id('Fire Bolt'), id('Identify'), 'it_nope'), /not one this character carries/);
+  // A table can turn components off.
+  const off = { ...emptyBook(), rules: { components: { costly: false } } };
+  assert.equal(cast(off, c, id('Revivify')).component, null);
 });

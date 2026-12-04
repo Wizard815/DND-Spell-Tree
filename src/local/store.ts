@@ -46,7 +46,7 @@ export function localBackend(store: Store): TreeBackend {
     stop: (sid) => withMe((b, c) => stopStudy(b, c, sid)),
     give: (id) => withMe((b, c) => giveSpell(b, c, id)),
     bench: async () => benchState(store.book, me()),
-    weave: (a, b2) => withMe((b, c) => weaveAt(b, c, a, b2)),
+    weave: (a, b2, cat) => withMe((b, c) => weaveAt(b, c, a, b2, cat ?? null)),
     canOverride: true,
   };
 }

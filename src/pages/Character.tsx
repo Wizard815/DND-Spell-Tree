@@ -1,7 +1,7 @@
 // A character: who they are, their caster levels, mana (with rests, a new
 // turn and changes like a potion), the spells they know with Cast, and the log.
 import { useMemo, useState } from 'react';
-import { randomCharacter, cast, changeMana, checkBonus, highest, manaNow, newCharacter, newTurn, poolMax, quote, rest, rulesOf, spellMap, spells, type Ability, type Character } from '../local/model.ts';
+import { addItem, removeItem, randomCharacter, cast, changeMana, checkBonus, highest, manaNow, newCharacter, newTurn, poolMax, quote, rest, rulesOf, spellMap, spells, type Ability, type Character } from '../local/model.ts';
 import type { Store } from '../local/store.ts';
 
 const num = (v: string, lo: number, hi: number) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : lo; };
@@ -73,6 +73,7 @@ function Sheet({ store, c }: { store: Store; c: Character }) {
       <Mana store={store} c={c} max={max} now={now} run={run} />
       {(msg || err) && <p className={err ? 'err' : 'note'} role={err ? 'alert' : 'status'}>{err || msg}</p>}
       <Known store={store} c={c} run={run} />
+      <Items store={store} c={c} run={run} />
       <section className="card stack">
         <h3>Log</h3>
         {c.log.length === 0 ? <p className="muted">Nothing yet.</p> : (
@@ -142,7 +143,7 @@ function Known({ store, c, run }: { store: Store; c: Character; run: (f: () => s
                 <span className="muted tiny" title={q?.breakdown.map((x) => `${x.what}: ${x.mana}`).join('\n')}>{q ? `${q.cost} mana` : ''}{q && !q.allowed ? ` · ${q.reasons[0]}` : ''}</span>
                 <button type="button" className="btn small primary" disabled={!q?.allowed} onClick={() => run(() => {
                   const out = store.change((bk) => cast(bk, c, id, at, silent));
-                  return `Cast ${s!.name}${silent ? ' silently' : ''} for ${out.cost} mana.${out.saves.length ? ` Roll ${out.saves.map((x) => `a ${x.ability.toUpperCase()} save DC ${x.dc} (${x.why}; ${x.onFail} on a failure)`).join(' and ')}.` : ''}${out.lowMana ? ' Low mana: disadvantage on concentration saves.' : ''}`;
+                  return `Cast ${s!.name}${silent ? ' silently' : ''} for ${out.cost} mana${out.component ? `, ${out.component.used ? 'using up' : 'with'} ${out.component.name}` : ''}.${out.saves.length ? ` Roll ${out.saves.map((x) => `a ${x.ability.toUpperCase()} save DC ${x.dc} (${x.why}; ${x.onFail} on a failure)`).join(' and ')}.` : ''}${out.lowMana ? ' Low mana: disadvantage on concentration saves.' : ''}`;
                 })}>Cast</button>
                 <button type="button" className="btn small" aria-label={`Forget ${s!.name}`} onClick={() => store.change(() => { c.known = c.known.filter((k) => k.id !== id); })}>✕</button>
               </div>
@@ -160,6 +161,30 @@ function Known({ store, c, run }: { store: Store; c: Character; run: (f: () => s
           setAdd('');
           return `${s.name} added.`;
         })}>Add</button>
+      </div>
+    </section>
+  );
+}
+
+/** What the character carries that spells care about: catalysts for the Weaving bench, gold-cost components for casting. */
+function Items({ store, c, run }: { store: Store; c: Character; run: (f: () => string) => void }) {
+  const [name, setName] = useState('');
+  const [qty, setQty] = useState('1');
+  const items = c.items ?? [];
+  return (
+    <section className="card stack">
+      <h3>Items ({items.length})</h3>
+      <p className="muted tiny">Spells with a gold-cost component (Revivify's diamond worth 300+ GP) need it: on the Weaving bench as a catalyst (kept), and to cast (used up when the spell consumes it). Write its worth in the name, like "Diamond (300 gp)", or leave it out.</p>
+      {items.length === 0 ? <p className="muted">Nothing yet.</p> : (
+        <ul className="spells">{items.map((it) => (
+          <li key={it.id}><span>{it.name}{it.qty > 1 ? ` ×${it.qty}` : ''}</span>
+            <button type="button" className="btn small" aria-label={`Remove ${it.name}`} onClick={() => store.change(() => removeItem(c, it.id))}>✕</button></li>
+        ))}</ul>
+      )}
+      <div className="row">
+        <input value={name} placeholder="An item, like Diamond (300 gp)" onChange={(e) => setName(e.target.value)} style={{ flex: 1 }} aria-label="Item to add" />
+        <input value={qty} type="number" min={1} onChange={(e) => setQty(e.target.value)} style={{ width: 70 }} aria-label="How many" />
+        <button type="button" className="btn" disabled={!name.trim()} onClick={() => run(() => { const it = store.change(() => addItem(c, name, Number(qty) || 1)); setName(''); setQty('1'); return `${it.name} added.`; })}>Add item</button>
       </div>
     </section>
   );
