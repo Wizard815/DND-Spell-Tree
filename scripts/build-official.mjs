@@ -17,13 +17,16 @@ const seen = new Set();
 for (const raw of fs.readFileSync('scripts/data/official-spells.txt', 'utf8').split('\n')) {
   const line = raw.trim();
   if (!line || line.startsWith('#')) continue;
-  const [name, level, school, classes, book, damage, flags = ''] = line.split('|').map((x) => x.trim());
+  const [name, level, school, classes, book, damage, flags = '', cost = ''] = line.split('|').map((x) => x.trim());
+  // A gold-cost material as a fact ("diamond@500!"), written the way the material scan reads it.
+  const parts = cost ? cost.split('+').map((c) => { const m = /^(.+)@([\d]+)(!?)$/.exec(c.trim()); if (!m) throw new Error(`Bad cost ${c} in ${line}`); return { what: m[1].trim(), gp: Number(m[2]), used: !!m[3] }; }) : [];
+  const material = parts.map((c) => `${/^powdered\b|\bdust$/i.test(c.what) ? '' : /^[aeiou]/i.test(c.what) ? 'an ' : 'a '}${c.what} worth ${c.gp.toLocaleString('en-US')}+ GP${c.used ? ', which the spell consumes' : ''}`).join(', and ');
   if (!SCHOOL[school] || !BOOKS[book] || !/^\d$/.test(level)) throw new Error(`Bad line: ${line}`);
   if (have.has(name.toLowerCase()) || seen.has(name.toLowerCase())) continue;
   seen.add(name.toLowerCase());
   spells.push({
     id: `book:${slug(name)}`, name, level: Number(level), school: SCHOOL[school], classes: classes.split(',').map((c) => { if (!CLASS[c]) throw new Error(`Bad class ${c} in ${line}`); return CLASS[c]; }),
-    castingTime: flags.includes('b') ? 'Bonus Action' : flags.includes('x') ? 'Reaction' : 'Action', ritual: flags.includes('r'), range: '', components: { v: false, s: false, m: false }, material: '', materialCost: false, materialConsumed: false,
+    castingTime: flags.includes('b') ? 'Bonus Action' : flags.includes('x') ? 'Reaction' : 'Action', ritual: flags.includes('r'), range: '', components: { v: false, s: false, m: parts.length > 0 }, material, materialCost: parts.length > 0, materialConsumed: parts.some((c) => c.used),
     duration: '', concentration: flags.includes('c'), damageTypes: damage ? damage.split(',') : [], saves: [], attack: '', text: '', source: book, book: BOOKS[book],
   });
 }

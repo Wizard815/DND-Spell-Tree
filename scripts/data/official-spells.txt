@@ -1,7 +1,8 @@
 # Official 5e spells outside the SRD: facts only (name, level, school, class
 # lists, book, damage types, concentration, ritual). No rules text: the
 # description is in the book. Columns:
-# name | level | school | classes | book | damage | flags (c = concentration, r = ritual, b = bonus action, x = reaction)
+# name | level | school | classes | book | damage | flags (c = concentration, r = ritual, b = bonus action, x = reaction) | gold-cost material
+# Gold-cost material: thing@gp, ! when the spell consumes it, several joined by +. Only the cost is noted, not the book's wording.
 # Schools: A abjuration, C conjuration, D divination, E enchantment, V evocation, I illusion, N necromancy, T transmutation
 # Classes: A artificer, B bard, C cleric, D druid, P paladin, R ranger, S sorcerer, K warlock, W wizard
 ## Player's Handbook (2014) spells not in the SRD
@@ -55,7 +56,7 @@ Shining Smite|2|T|P|PHB24|Radiant|cb
 Sorcerous Burst|0|V|S|PHB24|Acid,Cold,Fire,Lightning,Poison,Psychic,Thunder|
 Starry Wisp|0|V|B,D|PHB24|Radiant|
 Summon Dragon|5|C|W|PHB24|Force|c
-Tasha's Bubbling Cauldron|6|C|K,W|PHB24||
+Tasha's Bubbling Cauldron|6|C|K,W|PHB24|||gilded ladle@500
 Yolande's Regal Presence|5|E|B,W|PHB24|Psychic|c
 ## Xanathar's Guide to Everything
 Abi-Dalzim's Horrid Wilting|8|N|S,W|XGE|Necrotic|
@@ -66,7 +67,7 @@ Bones of the Earth|6|T|D|XGE|Bludgeoning|
 Catapult|1|T|A,S,W|XGE|Bludgeoning|
 Catnap|3|E|A,B,S,W|XGE||
 Cause Fear|1|N|K,W|XGE||c
-Ceremony|1|A|C,P|XGE||r
+Ceremony|1|A|C,P|XGE||r|powdered silver@25!
 Chaos Bolt|1|V|S|XGE|Acid,Cold,Fire,Force,Lightning,Poison,Psychic,Thunder|
 Charm Monster|4|E|B,D,S,K,W|XGE||
 Control Flames|0|T|D,S,W|XGE||
@@ -96,13 +97,13 @@ Holy Weapon|5|V|C,P|XGE|Radiant|cb
 Ice Knife|1|C|D,S,W|XGE|Piercing,Cold|
 Illusory Dragon|8|I|W|XGE|Acid,Cold,Fire,Lightning,Necrotic,Poison|c
 Immolation|5|V|S,W|XGE|Fire|c
-Infernal Calling|5|C|K,W|XGE||c
+Infernal Calling|5|C|K,W|XGE||c|ruby@999
 Infestation|0|C|D,S,K,W|XGE|Piercing|
 Investiture of Flame|6|T|D,S,K,W|XGE|Fire|c
 Investiture of Ice|6|T|D,S,K,W|XGE|Cold|c
 Investiture of Stone|6|T|D,S,K,W|XGE||c
 Investiture of Wind|6|T|D,S,K,W|XGE|Bludgeoning|c
-Invulnerability|9|A|W|XGE||c
+Invulnerability|9|A|W|XGE||c|piece of adamantine@500!
 Life Transference|3|N|C,W|XGE|Necrotic|
 Maddening Darkness|8|V|K,W|XGE|Psychic|c
 Maelstrom|5|V|D|XGE|Bludgeoning|c
@@ -111,7 +112,7 @@ Mass Polymorph|9|T|B,S,W|XGE||c
 Maximilian's Earthen Grasp|2|T|S,W|XGE|Bludgeoning|c
 Melf's Minute Meteors|3|V|S,W|XGE|Fire|c
 Mental Prison|6|I|S,K,W|XGE|Psychic|c
-Mighty Fortress|8|C|W|XGE||
+Mighty Fortress|8|C|W|XGE|||diamond@500!
 Mind Spike|2|D|S,K,W|XGE|Psychic|c
 Mold Earth|0|T|D,S,W|XGE||
 Negative Energy Flood|5|N|K,W|XGE|Necrotic|
@@ -122,20 +123,20 @@ Psychic Scream|9|E|B,S,K,W|XGE|Psychic|
 Pyrotechnics|2|T|A,S,W|XGE||
 Scatter|6|C|S,K,W|XGE||
 Shadow Blade|2|I|S,K,W|XGE|Psychic|cb
-Shadow of Moil|4|N|K|XGE|Necrotic|c
+Shadow of Moil|4|N|K|XGE|Necrotic|c|gem holding an undead eyeball@150
 Shape Water|0|T|D,S,W|XGE||
 Sickening Radiance|4|V|S,K,W|XGE|Radiant|c
 Skill Empowerment|5|T|A,B,S,W|XGE||c
 Skywrite|2|T|A,B,D,W|XGE||cr
 Snare|1|A|A,D,R,W|XGE||
 Snilloc's Snowball Swarm|2|V|S,W|XGE|Cold|
-Soul Cage|6|N|K,W|XGE||x
+Soul Cage|6|N|K,W|XGE||x|tiny silver cage@100
 Steel Wind Strike|5|C|R,W|XGE|Force|
 Storm Sphere|4|V|S,W|XGE|Bludgeoning,Lightning|c
 Summon Greater Demon|4|C|K,W|XGE||c
 Summon Lesser Demons|3|C|K,W|XGE||c
 Synaptic Static|5|E|B,S,K,W|XGE|Psychic|
-Temple of the Gods|7|C|C|XGE||
+Temple of the Gods|7|C|C|XGE|||holy symbol@5
 Tenser's Transformation|6|T|W|XGE||c
 Thunder Step|3|C|S,K,W|XGE|Thunder|
 Thunderclap|0|V|A,B,D,S,K,W|XGE|Thunder|
@@ -162,46 +163,46 @@ Intellect Fortress|3|A|A,B,S,K,W|TCE||c
 Lightning Lure|0|V|A,S,K,W|TCE|Lightning|
 Mind Sliver|0|E|S,K,W|TCE|Psychic|
 Spirit Shroud|3|N|C,P,K,W|TCE|Radiant,Necrotic,Cold|cb
-Summon Aberration|4|C|K,W|TCE|Psychic|c
-Summon Beast|2|C|D,R|TCE|Piercing|c
-Summon Celestial|5|C|C,P|TCE|Radiant|c
-Summon Construct|4|C|A,W|TCE|Bludgeoning|c
-Summon Elemental|4|C|A,D,R,W|TCE|Bludgeoning|c
-Summon Fey|3|C|D,R,K,W|TCE|Force|c
-Summon Fiend|6|C|K,W|TCE|Fire|c
-Summon Shadowspawn|3|C|K,W|TCE|Psychic|c
-Summon Undead|3|N|K,W|TCE|Necrotic|c
+Summon Aberration|4|C|K,W|TCE|Psychic|c|platinum-inlaid vial@400
+Summon Beast|2|C|D,R|TCE|Piercing|c|gilded acorn@200
+Summon Celestial|5|C|C,P|TCE|Radiant|c|golden reliquary@500
+Summon Construct|4|C|A,W|TCE|Bludgeoning|c|ornate lockbox@400
+Summon Elemental|4|C|A,D,R,W|TCE|Bludgeoning|c|gold-inlaid vial@400
+Summon Fey|3|C|D,R,K,W|TCE|Force|c|gilded flower@300
+Summon Fiend|6|C|K,W|TCE|Fire|c|ruby vial@600
+Summon Shadowspawn|3|C|K,W|TCE|Psychic|c|gem holding tears@300
+Summon Undead|3|N|K,W|TCE|Necrotic|c|gilded skull@300
 Sword Burst|0|C|A,S,K,W|TCE|Force|
 Tasha's Caustic Brew|1|V|A,S,W|TCE|Acid|c
 Tasha's Mind Whip|2|E|S,W|TCE|Psychic|
-Tasha's Otherworldly Guise|6|T|S,K,W|TCE||cb
+Tasha's Otherworldly Guise|6|T|S,K,W|TCE||cb|object engraved with an Outer Planes symbol@500
 ## Fizban's Treasury of Dragons
 Ashardalon's Stride|3|T|A,R,S,W|FTD|Fire|cb
-Draconic Transformation|7|T|D,S,W|FTD|Force|cb
-Fizban's Platinum Shield|6|A|A,S,W|FTD||cb
+Draconic Transformation|7|T|D,S,W|FTD|Force|cb|statuette of a dragon@500
+Fizban's Platinum Shield|6|A|A,S,W|FTD||cb|platinum-plated dragon scale@500
 Nathair's Mischief|2|I|B,S,W|FTD||c
 Raulothim's Psychic Lance|4|E|B,S,K,W|FTD|Psychic|
 Rime's Binding Ice|2|V|S,W|FTD|Cold|
-Summon Draconic Spirit|5|C|D,S,W|FTD|Acid,Cold,Fire,Lightning,Poison|c
+Summon Draconic Spirit|5|C|D,S,W|FTD|Acid,Cold,Fire,Lightning,Poison|c|object with the image of a dragon@500
 ## Explorer's Guide to Wildemount (dunamancy)
 Dark Star|8|V|W|EGW|Force|c
-Fortune's Favor|2|D|W|EGW||
+Fortune's Favor|2|D|W|EGW|||white pearl@100
 Frost Fingers|1|V|W|EGW|Cold|
 Gift of Alacrity|1|D|W|EGW||
 Gravity Fissure|6|V|W|EGW|Force|
 Gravity Sinkhole|4|V|W|EGW|Force|
-Immovable Object|2|T|W|EGW||
+Immovable Object|2|T|W|EGW|||gold dust@25!
 Magnify Gravity|1|T|W|EGW|Force|
 Pulse Wave|3|V|W|EGW|Force|
 Ravenous Void|9|V|W|EGW|Force|c
 Reality Break|8|C|W|EGW|Psychic,Force|c
 Sapping Sting|0|N|W|EGW|Necrotic|
 Temporal Shunt|5|T|W|EGW||x
-Tether Essence|7|N|W|EGW||c
-Time Ravage|9|N|W|EGW|Necrotic|
+Tether Essence|7|N|W|EGW||c|spool of platinum cord@250!
+Time Ravage|9|N|W|EGW|Necrotic||amber hourglass@5000
 Wristpocket|2|C|W|EGW||cr
 ## Strixhaven: A Curriculum of Chaos
-Borrowed Knowledge|2|D|B,C,K,W|SCC||
+Borrowed Knowledge|2|D|B,C,K,W|SCC|||book@25
 Kinetic Jaunt|2|T|A,B,S,W|SCC||cb
 Silvery Barbs|1|E|B,S,W|SCC||x
 Vortex Warp|2|C|A,S,W|SCC||
@@ -216,7 +217,7 @@ Jim's Magic Missile|1|V|W|AI|Force|
 Motivational Speech|3|E|B,C|AI||
 ## Spelljammer: Adventures in Space
 Air Bubble|2|C|A,D,S,W|AAG||
-Create Spelljamming Helm|5|T|A,W|AAG||
+Create Spelljamming Helm|5|T|A,W|AAG|||crystal rod@5000
 ## The Book of Many Things
 Antagonize|3|E|B,S,K,W|BMT|Psychic|
 Spray of Cards|2|C|B,K,W|BMT|Slashing|
