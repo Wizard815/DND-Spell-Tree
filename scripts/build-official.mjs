@@ -10,7 +10,8 @@ export const BOOKS = {
   AAG: 'Spelljammer: Adventures in Space', BMT: 'The Book of Many Things',
 };
 const srd = JSON.parse(fs.readFileSync('src/data/srd-5.2.1-spells.json', 'utf8'));
-const have = new Set(srd.spells.map((s) => s.name.toLowerCase()));
+const key = (n) => n.toLowerCase().replace(/[’']/g, "'");
+const have = new Set(srd.spells.map((s) => key(s.name)));
 const slug = (n) => n.toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const spells = [];
 const seen = new Set();
@@ -22,8 +23,8 @@ for (const raw of fs.readFileSync('scripts/data/official-spells.txt', 'utf8').sp
   const parts = cost ? cost.split('+').map((c) => { const m = /^(.+)@([\d]+)(!?)$/.exec(c.trim()); if (!m) throw new Error(`Bad cost ${c} in ${line}`); return { what: m[1].trim(), gp: Number(m[2]), used: !!m[3] }; }) : [];
   const material = parts.map((c) => `${/^powdered\b|\bdust$/i.test(c.what) ? '' : /^[aeiou]/i.test(c.what) ? 'an ' : 'a '}${c.what} worth ${c.gp.toLocaleString('en-US')}+ GP${c.used ? ', which the spell consumes' : ''}`).join(', and ');
   if (!SCHOOL[school] || !BOOKS[book] || !/^\d$/.test(level)) throw new Error(`Bad line: ${line}`);
-  if (have.has(name.toLowerCase()) || seen.has(name.toLowerCase())) continue;
-  seen.add(name.toLowerCase());
+  if (have.has(key(name)) || seen.has(key(name))) continue;
+  seen.add(key(name));
   spells.push({
     id: `book:${slug(name)}`, name, level: Number(level), school: SCHOOL[school], classes: classes.split(',').map((c) => { if (!CLASS[c]) throw new Error(`Bad class ${c} in ${line}`); return CLASS[c]; }),
     castingTime: flags.includes('b') ? 'Bonus Action' : flags.includes('x') ? 'Reaction' : 'Action', ritual: flags.includes('r'), range: '', components: { v: false, s: false, m: parts.length > 0 }, material, materialCost: parts.length > 0, materialConsumed: parts.some((c) => c.used),

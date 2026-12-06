@@ -48,7 +48,7 @@ world and shows that world's tree.
 ## Spell books and the Weaving bench
 
 The app has every official 5e spell: the 339 SRD 5.2.1 spells with their text,
-and 188 more from the other books (Player's Handbook, Xanathar's, Tasha's,
+and 187 more from the other books (Player's Handbook, Xanathar's, Tasha's,
 Fizban's, Wildemount, Strixhaven and others) as facts only: name, level,
 school, class lists and book. Their descriptions are in the books. Settings →
 Spell books turns any book off for your table; `scripts/data/official-spells.txt`

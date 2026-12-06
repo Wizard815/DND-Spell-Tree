@@ -8,14 +8,14 @@ const wizard = () => newCharacter('Mira', { level: 5, casterLevels: { full: 5 },
 
 test('Model: the SRD ships, every spell is on the tree, a new character sees cantrips to learn', () => {
   const b = pathBook();
-  assert.equal(spells(b).length, 527, 'the SRD and the official books (facts only)');
+  assert.equal(spells(b).length, 526, 'the SRD and the official books (facts only)');
   const c = wizard();
   const t = tree(b, c);
   const all = [...t.schools.flatMap((g) => g.spells), ...t.hybrids];
-  assert.equal(all.length, 527);
+  assert.equal(all.length, 526);
   // Bubbles of about four, every spell in one.
   assert.ok(t.bubbles!.every((x) => x.spells.length >= 1 && x.spells.length <= 5));
-  assert.equal(t.bubbles!.reduce((n, x) => n + x.spells.length, 0), 527);
+  assert.equal(t.bubbles!.reduce((n, x) => n + x.spells.length, 0), 526);
   // A table can turn books off.
   const lean = { ...pathBook(), sources: { PHB: false, PHB24: false, XGE: false, TCE: false, FTD: false, EGW: false, SCC: false, AI: false, AAG: false, BMT: false } };
   assert.equal(spells(lean).length, 339);
