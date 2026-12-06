@@ -8,8 +8,12 @@ import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'r
 import { ELEMENT_COLOR, SCHOOL_COLOR, TREE_CSS } from './treeCss.ts';
 import TreeGraph, { GRAPH_CSS, STATUS_LABEL } from './TreeGraph.tsx';
 import WeaveBench from './WeaveBench.tsx';
+import GrowMap from './GrowMap.tsx';
+import DayArcana from './DayArcana.tsx';
+// Alexandria's shared roll prompt (as for hit dice): Roll here, or tap the face rolled at the table.
+import { DiceRoll } from '../ui/DiceRoll.tsx';
 import { ELEMENT_GLYPH, GlyphIcon, SCHOOL_GLYPH } from './icons.tsx';
-import { SOURCES, SOURCE_LABEL, type CheckOut, type SpellDetail, type Study, type StudyPlan, type StudySource, type TreeBackend, type TreeData, type TreeSpell, type TreeStatus } from './types.ts';
+import { SOURCES, SOURCE_LABEL, type CheckOut, type SpellDetail, type Study, type StudyPlan, type StudySource, type BenchState, type TreeBackend, type TreeData, type TreeSpell, type TreeStatus } from './types.ts';
 
 const FILTERS: { key: string; label: string; has: (s: TreeSpell) => boolean }[] = [
   { key: 'all', label: 'All', has: () => true },
@@ -38,17 +42,22 @@ export default function SpellTree({ backend, reloadKey, onChanged, onEditRequire
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState('all');
   const [sel, setSel] = useState<string | null>(null);
-  const [view, setView] = useState<'tree' | 'list' | 'bench'>('tree');
+  const [view, setView] = useState<'tree' | 'schools' | 'list' | 'bench'>('tree');
   const [tick, setTick] = useState(0);
+  const [bench, setBench] = useState<BenchState | null>(null);
 
   useEffect(() => {
     let live = true;
     Promise.all([backend.tree(), backend.studies().catch(() => [] as Study[])])
       .then(([t, s]) => { if (live) { setData(t); setStudies(s); setErr(''); } })
       .catch((e) => live && setErr(String(e?.message ?? e)));
+    // The Weaving bench's found recipes are what the growing tree is drawn from.
+    backend.bench?.().then((b) => live && setBench(b)).catch(() => live && setBench(null));
     return () => { live = false; };
   }, [backend, reloadKey, tick]);
 
+  // The bench can change in its own view (today's Arcana roll, a weave): read it again when the view changes.
+  useEffect(() => { let live = true; backend.bench?.().then((b) => live && setBench(b)).catch(() => {}); return () => { live = false; }; }, [backend, view]);
   const changed = useCallback(() => { setTick((n) => n + 1); onChanged?.(); }, [onChanged]);
 
   const all = useMemo(() => (data ? [...data.schools.flatMap((g) => g.spells), ...data.hybrids] : []), [data]);
@@ -77,7 +86,8 @@ export default function SpellTree({ backend, reloadKey, onChanged, onEditRequire
       <style>{TREE_CSS + GRAPH_CSS}</style>
       <div className="st-bar">
         <div className="st-chips" role="group" aria-label="View">
-          <button type="button" className="st-chip" aria-pressed={view === 'tree'} onClick={() => setView('tree')}>Tree</button>
+          <button type="button" className="st-chip" aria-pressed={view === 'tree'} onClick={() => setView('tree')}>{data.weave ? 'Your tree' : 'Tree'}</button>
+          {data.weave && <button type="button" className="st-chip" aria-pressed={view === 'schools'} onClick={() => setView('schools')}>By school</button>}
           <button type="button" className="st-chip" aria-pressed={view === 'list'} onClick={() => setView('list')}>List</button>
           {backend.bench && data.engine && <button type="button" className="st-chip" aria-pressed={view === 'bench'} onClick={() => setView('bench')}>Weaving bench</button>}
         </div>
@@ -109,8 +119,10 @@ export default function SpellTree({ backend, reloadKey, onChanged, onEditRequire
       </div>
       {!data.engine && <p className="st-note">The spell rules are off, so studying is not available. The tree still shows what is known.</p>}
       <div className={`st-layout${picked ? ' open' : ''}`}>
-        {view === 'bench' ? <WeaveBench backend={backend} spells={all} onOpen={setSel} onChanged={changed} />
-        : view === 'tree' ? (data.weave && !mapData.schools.length && !mapData.hybrids.length ? <p className="st-empty">Your map grows from the spells you know and the recipes you weave. Nothing on it yet.</p> : <TreeGraph data={mapData} sel={sel} onPick={setSel} dim={(s) => !show(s)} />) : <div className="st" style={{ gap: 10 }}>
+        {view !== 'bench' && bench?.lore && !bench.lore.today && <DayArcana compact backend={backend} bench={bench} onDone={setBench} testid="tree-arcana" />}
+        {view === 'bench' ? <WeaveBench backend={backend} spells={all} onOpen={setSel} onChanged={changed} reloadKey={reloadKey} />
+        : view === 'tree' && data.weave ? <GrowMap spells={all} bench={bench} sel={sel} onPick={setSel} dim={(s) => !show(s)} />
+        : view === 'tree' || view === 'schools' ? (data.weave && !mapData.schools.length && !mapData.hybrids.length ? <p className="st-empty">Your map grows from the spells you know and the recipes you weave. Nothing on it yet.</p> : <TreeGraph data={mapData} sel={sel} onPick={setSel} dim={(s) => !show(s)} />) : <div className="st" style={{ gap: 10 }}>
           {schools.map((g) => <Group key={g.name} title={g.name} color={SCHOOL_COLOR[g.name] ?? SCHOOL_COLOR.Others} spells={g.spells.filter(listShow)} all={g.spells} sel={sel} onPick={setSel} />)}
           {[...pairs].sort((a, b) => b[1].length - a[1].length).map(([k, list]) => {
             const [a, b] = k.split(' + ');
@@ -158,13 +170,11 @@ function Panel({ backend, spell, engine, weave, study, onClose, onChanged, onEdi
   const [source, setSource] = useState<StudySource>(study?.source ?? 'text');
   const [lab, setLab] = useState(study?.lab ?? false);
   const [scroll, setScroll] = useState(false);
-  const [arcana, setArcana] = useState('');
   const [plan, setPlan] = useState<StudyPlan | null>(null);
   const [err, setErr] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [days, setDays] = useState('1');
-  const [d20, setD20] = useState('');
   const [last, setLast] = useState<CheckOut | null>(null);
   const [anyway, setAnyway] = useState(false);
   const canPlan = engine && spell.status !== 'known' && spell.status !== 'gift' && ((spell.status !== 'dark' && spell.status !== 'hidden') || !!backend.canOverride);
@@ -179,6 +189,8 @@ function Panel({ backend, spell, engine, weave, study, onClose, onChanged, onEdi
   };
 
   useEffect(() => { backend.spell(spell.id).then(setDetail).catch(() => setDetail(null)); }, [backend, spell.id]);
+  // A scroll they carry is what opens this spell: count its help by default.
+  useEffect(() => { if (plan?.weave?.scroll && !study) setScroll(true); }, [plan?.weave?.scroll, study]);
   useEffect(() => {
     if (!canPlan) { setPlan(null); return; }
     backend.plan(spell.id, source, lab).then((p) => { setPlan(p); setErr(''); }).catch((e) => setErr(String(e?.message ?? e)));
@@ -230,6 +242,7 @@ function Panel({ backend, spell, engine, weave, study, onClose, onChanged, onEdi
 
       {canPlan && plan && (
         <>
+          {!study && plan.weave?.scroll && <p className="st-note">You carry {plan.weave.scroll}. It lets you study this spell with no weave{plan.arcanaDC !== null ? `, after an Arcana check (DC ${plan.arcanaDC})` : ''}. Once learned it weaves with any spell you know.</p>}
           {!study && plan.missing.length > 0 && (
             <div><h4>Still needed</h4><ul className="st-miss">{plan.missing.map((m) => <li key={m}>{m}</li>)}</ul></div>
           )}
@@ -264,13 +277,18 @@ function Panel({ backend, spell, engine, weave, study, onClose, onChanged, onEdi
               {backend.canOverride && !study && !plan.canStart && (
                 <label className="st-row" style={{ fontSize: 13 }}><input type="checkbox" checked={anyway} onChange={(e) => setAnyway(e.target.checked)} /> GM: let them study it anyway (skips what's still needed and the Arcana check)</label>
               )}
-              {plan.arcanaDC !== null && !study && !anyway && (
-                <label className="st-field">Arcana check to start (DC {plan.arcanaDC})<input type="number" inputMode="numeric" value={arcana} onChange={(e) => setArcana(e.target.value)} placeholder="Total" /></label>
+              {plan.arcanaDC !== null && !study && !anyway ? (
+                <div className="st-field" role="group" aria-label={`Arcana check to start, DC ${plan.arcanaDC}`}>
+                  <span>Start learning: an Arcana check, DC {plan.arcanaDC}</span>
+                  <DiceRoll die={20} label="Arcana" bonus={plan.arcanaBonus ?? 0} editBonus bonusLabel="Arcana +" busy={busy} disabled={!plan.canStart} testid="start-arcana"
+                    onRoll={(r) => act(() => backend.start(spell.id, { source, lab, scroll, ...('rolls' in r ? { d20: r.rolls[0] } : { roll: true }), ...(r.bonus !== undefined ? { bonus: r.bonus } : {}) }), 'Studying started.')} />
+                </div>
+              ) : (
+                <button type="button" className="st-btn primary" disabled={busy || (!study && !anyway && !plan.canStart)}
+                  onClick={() => act(() => backend.start(spell.id, { source, lab, scroll, ...(anyway ? { anyway: true } : {}) }), 'Studying started.')}>
+                  {spell.status === 'stopped' ? 'Pick up studying' : 'Start learning'}
+                </button>
               )}
-              <button type="button" className="st-btn primary" disabled={busy || (!study && !anyway && (!plan.canStart || (plan.arcanaDC !== null && arcana === '')))}
-                onClick={() => act(() => backend.start(spell.id, { source, lab, scroll, ...(anyway ? { anyway: true } : {}), ...(arcana !== '' && !anyway ? { arcana: Number(arcana) } : {}) }), 'Studying started.')}>
-                {spell.status === 'stopped' ? 'Pick up studying' : 'Start learning'}
-              </button>
             </div>
           )}
         </>
@@ -293,9 +311,10 @@ function Panel({ backend, spell, engine, weave, study, onClose, onChanged, onEdi
             study.waitLongRest
               ? <p className="st-note">The last final check failed. Try again after a long rest.</p>
               : (
-                <div className="st-row">
-                  <label className="st-field">d20 (empty: roll)<input type="number" min={1} max={20} value={d20} onChange={(e) => setD20(e.target.value)} /></label>
-                  <button type="button" className="st-btn primary" disabled={busy} onClick={() => act(async () => { const r = await backend.check(study.id, d20 === '' ? undefined : Number(d20)); setLast(r); })}>Roll the final check</button>
+                <div className="st-field" role="group" aria-label="Final check">
+                  <span>Final check{plan ? `: d20 + ${plan.checkBonus} against DC ${plan.finalDC}` : ''}</span>
+                  <DiceRoll die={20} label="the final check" busy={busy} testid="final-check"
+                    onRoll={(r) => act(async () => { const o = await backend.check(study.id, 'rolls' in r ? r.rolls[0] : undefined); setLast(o); })} />
                 </div>
               )
           )}

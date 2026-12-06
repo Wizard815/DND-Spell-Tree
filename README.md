@@ -117,10 +117,10 @@ Settings → Connect to Alexandria: the server address, your username and
 password, then a world. The server must allow this app's address in
 `ALX_CORS_ORIGINS` (for GitHub Pages: `https://wizard815.github.io`).
 
-The tree view (`src/tree/`) is shared: Alexandria's Codex uses the same files.
-The rules engine (`src/engine/rules.ts`) comes from Alexandria.
-`scripts/sync-alexandria.sh ../alexandria` copies the tree there and the
-engine here.
+Alexandria's Codex is the main copy. The tree view and Weaving bench
+(`src/tree/`), the roll prompt (`src/ui/DiceRoll.tsx`), the rules engine
+(`src/engine/`) and the spell data come from it:
+`scripts/sync-alexandria.sh ../alexandria` rebuilds them here.
 
 ## License
 

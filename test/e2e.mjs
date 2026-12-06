@@ -38,6 +38,8 @@ try {
     await page.getByLabel('Spell to add').fill('Shatter');
     await page.getByRole('button', { name: 'Add', exact: true }).click();
     await page.getByRole('button', { name: 'Tree', exact: true }).click();
+    // The tree opens on "Your tree" (the character at the centre); By school is the map by school of magic.
+    await page.getByRole('button', { name: 'By school' }).click();
     await page.getByRole('group', { name: 'Evocation' }).waitFor();
     // The helper answers from the plan's own numbers.
     await page.getByRole('button', { name: 'Ask', exact: true }).first().click();
@@ -71,8 +73,9 @@ try {
     await panel.getByText('Studying started.').waitFor();
     await panel.getByLabel('Downtime days').fill('7');
     await panel.getByRole('button', { name: 'Log study days' }).click();
-    await panel.getByLabel('d20 (empty: roll)').fill('15');
-    await panel.getByRole('button', { name: 'Roll the final check' }).click();
+    // The shared roll prompt: tap the face rolled at the table.
+    await panel.getByTestId('final-check-table').click();
+    await panel.getByTestId('final-check-face-15').click();
     await panel.getByText(/Daylight is learned!/).waitFor();
     // Cast it from the character page.
     await page.getByRole('button', { name: 'Character' }).click();
