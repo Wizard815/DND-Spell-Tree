@@ -50,6 +50,11 @@ try {
     if (shots) await page.screenshot({ path: `${shots}/tree-${vp.width}.png`, fullPage: false });
     // The Weaving bench: Scorching Ray + Shatter find the recipe of a 3rd-level spell (Daylight: the pair always picks the same one).
     await page.getByRole('button', { name: 'Weaving bench' }).click();
+    // The bench opens on the day's Arcana roll: tap the face rolled at the table.
+    const gate = page.getByRole('region', { name: "Today's Arcana roll" });
+    await gate.getByTestId('day-arcana-table').click();
+    if (shots) await page.screenshot({ path: `${shots}/arcana-${vp.width}.png`, fullPage: false });
+    await gate.getByTestId('day-arcana-face-17').click();
     const bench = page.getByRole('region', { name: 'Weaving bench' });
     await bench.getByText(/Weaves left today 4 of 4 \(INT mod \+ 1\)/).waitFor();
     await page.getByRole('button', { name: 'Scorching Ray', exact: true }).click();

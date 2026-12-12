@@ -1,7 +1,7 @@
 // Keeps the book on this device (localStorage) and tells the app when it
 // changes. If storage is blocked (a private window) the book lives in memory
 // for this visit.
-import { active, benchState, emptyBook, finalCheck, giveSpell, normalizeBook, scrollCast, spellMap, startStudy, stopStudy, studyDaysLog, studyPlan, studyView, tree, weaveAt, type Book, type Character } from './model.ts';
+import { active, benchState, emptyBook, dayArcanaAt, finalCheck, giveSpell, pickAt, pickRollAt, normalizeBook, scrollCast, spellMap, startStudy, stopStudy, studyDaysLog, studyPlan, studyView, tree, weaveAt, type Book, type Character } from './model.ts';
 import type { TreeBackend } from '../tree/types.ts';
 
 // The demo keeps its own book, so its example party never mixes with a real one.
@@ -46,7 +46,10 @@ export function localBackend(store: Store): TreeBackend {
     stop: (sid) => withMe((b, c) => stopStudy(b, c, sid)),
     give: (id) => withMe((b, c) => giveSpell(b, c, id)),
     bench: async () => benchState(store.book, me()),
-    weave: (a, b2, cat) => withMe((b, c) => weaveAt(b, c, a, b2, cat ?? null)),
+    weave: (a, b2, cat, way, c3, d20, bonus) => withMe((b, c) => weaveAt(b, c, a, b2, cat ?? null, way ?? 'up', c3 ?? null, { d20, bonus })),
+    dayArcana: (o) => withMe((b, c) => dayArcanaAt(b, c, o)),
+    pickRoll: (o) => withMe((b, c) => pickRollAt(b, c, o)),
+    pick: (o) => withMe((b, c) => pickAt(b, c, o)),
     canOverride: true,
   };
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addItem, benchState, cast, changeMana, emptyBook, weaveAt, finalCheck, importProfile, newCharacter, rest, scrollCast, spells, startStudy, stopStudy, studyDaysLog, studyPlan, tree } from '../src/local/model.ts';
+import { addItem, benchState, cast, changeMana, dayArcanaAt, emptyBook, pickAt, pickRollAt, weaveAt, finalCheck, importProfile, newCharacter, rest, scrollCast, spells, startStudy, stopStudy, studyDaysLog, studyPlan, tree } from '../src/local/model.ts';
 
 // These tests use the school paths and bubbles; the Weaving bench (on by default) has its own test at the end.
 const pathBook = () => ({ ...emptyBook(), rules: { learning: { weave: { on: false } } } });
@@ -155,7 +155,7 @@ test('Model: the Weaving bench finds a recipe from two known spells, then it is 
   assert.equal(found.status, 'learn');
   // Errors: a spell not known, the same spell twice, out of weaves; a long rest gives them back.
   assert.throws(() => weaveAt(b, c, id('Magic Missile'), id('Fireball')), /not one this character knows/);
-  assert.throws(() => weaveAt(b, c, id('Magic Missile'), id('Magic Missile')), /two different/);
+  assert.throws(() => weaveAt(b, c, id('Magic Missile'), id('Magic Missile')), /different spells/);
   c.weavesUsed = 4;
   assert.throws(() => weaveAt(b, c, id('Fire Bolt'), id('Magic Missile')), /No weaves left/);
   rest(b, c, 'long');
@@ -197,4 +197,37 @@ test('Model: a weave needs mana; a gold-cost spell takes a catalyst on the bench
   // A table can turn components off.
   const off = { ...emptyBook(), rules: { components: { costly: false } } };
   assert.equal(cast(off, c, id('Revivify')).component, null);
+});
+
+test('Model: offline bench: Branch sideways stays at the level, the day Arcana roll reads a miss, level-up recipes from a rolled list', () => {
+  const b = emptyBook();
+  const id = (n: string) => spells(b).find((s) => s.name === n)!.id;
+  const c = newCharacter('Mira', { level: 5, casterLevels: { full: 5 }, score: 16, castingAbility: 'int' });
+  c.known.push({ id: id('Scorching Ray'), how: 'learned' }, { id: id('Shatter'), how: 'learned' });
+  // The day's Arcana roll first: the face from the table plus the INT modifier (+3), once until a long rest.
+  const d = dayArcanaAt(b, c, { d20: 12 });
+  assert.deepEqual(d.bench.lore!.today, { d20: 12, bonus: 3, total: 15 });
+  assert.throws(() => dayArcanaAt(b, c, { d20: 5 }), /already made/);
+  // Level 5 earns 4 level-up recipes; the roll (15: tier 2) brought 4 spells to mind, all near what she knows.
+  const pk = d.bench.picks!;
+  assert.deepEqual([pk.earned, pk.left, pk.options!.length], [4, 4, 4]);
+  assert.throws(() => pickRollAt(b, c, {}), /Pick from the spells that came to mind/);
+  const got = pickAt(b, c, { spellId: pk.options![0] });
+  assert.equal(got.result.spellId, pk.options![0]);
+  assert.equal(got.bench.picks!.left, 3);
+  assert.equal(got.bench.found.filter((f) => f.pick).length, 1);
+  assert.throws(() => pickAt(b, c, { spellId: id('Wish') }), /not on the list/);
+  // Up reaches level 3, sideways stays at level 2; each way is its own try of the pair.
+  const up = weaveAt(b, c, id('Scorching Ray'), id('Shatter'), null, 'up');
+  const side = weaveAt(b, c, id('Scorching Ray'), id('Shatter'), null, 'side');
+  if (up.result) assert.equal(up.result.level, 3);
+  if (side.result) assert.equal(side.result.level, 2);
+  assert.equal(side.again, false, 'sideways is a new try');
+  assert.equal(side.way, 'side');
+  if (!side.result) { assert.equal(side.lore!.total, 15, 'a miss is read with the day roll'); }
+  assert.equal(benchState(b, c).used, 2);
+  // A long rest: weaves and the day roll come back.
+  rest(b, c, 'long');
+  const after = benchState(b, c);
+  assert.deepEqual([after.used, after.lore!.today], [0, null]);
 });

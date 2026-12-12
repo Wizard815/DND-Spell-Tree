@@ -4,7 +4,7 @@
 // Node and the backend in ./backend.ts only loads and saves.
 import srdFile from '../data/srd-5.2.1-spells.json' with { type: 'json' };
 import officialFile from '../data/official-spells.json' with { type: 'json' };
-import { costlyOf, matchComponents, weavesPerDay, weave as weaveSpells, weaveReach, type Catalyst, type WeaveSpell } from '../engine/weave.ts';
+import { costlyOf, fitsComponent, loreHint, matchComponents, weavesFor, weavesPerDay, weave as weaveSpells, weaveReach, weaveTags, weaveWay, type Catalyst, type WeaveSpell, type WeaveWay } from '../engine/weave.ts';
 import { bubbleNear, bubbleNeed, bubbleOf, bubbleOpen, makeBubbles, themesOf, type Bubble } from '../engine/bubbles.ts';
 import {
   PLAN_COSTS, STUDY_SOURCES, checkSpellRules, complexity, dailyProgress, extraRecipeSpells, finalCheckDC, gradeFinalCheck, highestSpellLevel, isHybrid,
@@ -25,7 +25,15 @@ export interface Known { id: string; how: 'learned' | 'gift' }
 export interface LogEntry { at: string; kind: 'cast' | 'mana' | 'rest' | 'study' | 'learn'; note: string; amount?: number }
 export interface LocalStudy extends Omit<Study, 'name' | 'perDay' | 'daysLeft'> { createdAt: string }
 /** A pair tried on the Weaving bench: what it made (a found recipe) or the hint it gave. */
-export interface Weave { id: string; a: string; b: string; result: string | null; hint: string; at: string }
+export interface Weave {
+  id: string; a: string; b: string; result: string | null; hint: string; at: string;
+  /** Branch sideways ('side') or Reach higher ('up', the default); a third spell for mighty ones; the catalyst laid on; the Arcana total that read a miss. */
+  way?: WeaveWay; c?: string | null; cat?: string | null; arcana?: number | null;
+  /** A level-up recipe (a is 'pick'). */
+  pick?: boolean;
+}
+/** The day's Arcana roll for the whole bench (weaves and the level-up list), until a long rest. */
+export interface DayRoll { d20: number | null; bonus: number; total: number }
 export interface CastMemory { turnLeveled: number; surgeUsed: boolean; echo: Record<string, number>; highUsed: string[] }
 export type Ability = 'int' | 'wis' | 'cha';
 
@@ -52,6 +60,13 @@ export interface Character {
   /** The Weaving bench: every pair tried, and weaves used since the last long rest. */
   weaves?: Weave[];
   weavesUsed?: number;
+  /** Tries toward the once-a-day levels since the last long rest. */
+  weavesHigh?: number;
+  /** Their Arcana bonus (proficiency included); left out, the Intelligence modifier. */
+  arcanaBonus?: number | null;
+  dayArcana?: DayRoll | null;
+  /** The level-up list that came to mind with the day's roll (picks.check): spell ids, and how many were taken from it. */
+  pickOffer?: (DayRoll & { ids: string[]; taken: number }) | null;
   /** What the character carries that matters to spells: catalysts for the bench, components for casting ("Diamond (300 gp)"). */
   items?: Item[];
 }
@@ -219,9 +234,74 @@ export function castComponent(b: Book, c: Character, s: Spell): { name: string; 
   for (const p of used) removeItem(c, p.item.id, 1);
   return { name: (used.length ? used : m.picks).map((p) => p.item.name).join(', '), used: used.length > 0 };
 }
-const pairKey = (a: string, b: string) => [a, b].sort().join('+');
+const pairKey = (a: string, b: string, way: WeaveWay = 'up', c: string | null = null) => `${[a, b, ...(c ? [c] : [])].sort().join('+')}${way === 'side' ? '@side' : ''}`;
+const keyOf = (x: Weave) => pairKey(x.a, x.b, x.way ?? 'up', x.c ?? null);
 /** The pair that found a spell's recipe for this character (the first one), if any. */
 export const foundRecipe = (c: Character, spellId: string) => (c.weaves ?? []).find((w) => w.result === spellId) ?? null;
+
+/** The Arcana bonus: the character's own number when set, else the Intelligence modifier. */
+export const arcanaOf = (c: Character): { bonus: number; proficient: boolean; from: 'sheet' | 'int' } => {
+  if (typeof c.arcanaBonus === 'number' && Number.isFinite(c.arcanaBonus)) return { bonus: c.arcanaBonus, proficient: false, from: 'sheet' };
+  const int = intOf(c);
+  return { bonus: int === null ? 0 : Math.floor((int - 10) / 2), proficient: false, from: 'int' };
+};
+const d20Here = () => 1 + Math.floor(Math.random() * 20);
+/** The day's Arcana roll, taken now when there is none: `d20` the face rolled at the table, else rolled here; `bonus` theirs for this roll. */
+function dayRoll(c: Character, o: { d20?: number | null; bonus?: number | null } = {}): DayRoll {
+  if (c.dayArcana) return c.dayArcana;
+  const face = o.d20;
+  if (face !== undefined && face !== null && !(Number.isInteger(face) && face >= 1 && face <= 20)) throw new Error('d20 must be the face the die showed, 1 to 20');
+  const own = typeof o.bonus === 'number' && Number.isInteger(o.bonus) && o.bonus >= -10 && o.bonus <= 30;
+  const bonus = own ? o.bonus! : arcanaOf(c).bonus;
+  const d20 = typeof face === 'number' ? face : d20Here();
+  c.dayArcana = { d20, bonus, total: d20 + bonus };
+  log(c, { kind: 'study', note: `Today's Arcana roll for the bench: d20 ${d20} + ${bonus} = ${d20 + bonus}${own && bonus !== arcanaOf(c).bonus ? ' (bonus set by the player)' : ''}` });
+  return c.dayArcana;
+}
+
+/** Spells a weave or a pick could still give: not known, not found, no recipe teaches it, above the open levels. */
+function weavePool(b: Book, c: Character, openLevel: number): Spell[] {
+  const seen = new Set([...c.known.map((k) => k.id), ...(c.weaves ?? []).map((x) => x.result).filter((x): x is string => !!x)]);
+  return spells(b).filter((s) => s.level > openLevel && !seen.has(s.id) && !b.recipes.some((r) => r.result === s.id));
+}
+/** Free recipes earned (perLevel for each level past 1, plus atStart) and taken. */
+function picksOf(b: Book, c: Character) {
+  const p = weaveRulesOf(b)?.picks;
+  if (!p?.on) return null;
+  const cl = c.casterLevels ?? {};
+  const lvl = Math.max(1, (cl.full ?? 0) + Math.floor((cl.half ?? 0) / 2) + Math.floor((cl.third ?? 0) / 3) || c.level || 1);
+  const earned = Math.max(0, p.atStart + p.perLevel * (lvl - 1));
+  const used = (c.weaves ?? []).filter((x) => x.pick).length;
+  const cast = highest(c);
+  const cap = p.maxLevel > 0 ? Math.min(cast, p.maxLevel) : cast;
+  return { mode: p.mode, from: p.from ?? 'near', cap, earned, used, left: Math.max(0, earned - used), level: lvl };
+}
+/** The spells a level-up recipe may give: up to the cap and (from 'near') sharing a school or theme with one they know. */
+function pickPool(b: Book, c: Character, cap: number, from: 'near' | 'any'): WeaveSpell[] {
+  const w = weaveRulesOf(b)!;
+  const pool = weavePool(b, c, w.openLevel).filter((s) => s.level <= cap).map((s) => weaveSpell(b, s));
+  if (from === 'any') return pool;
+  const all = spellMap(b);
+  const known = c.known.map((k) => all.get(k.id)).filter((x): x is Spell => !!x).map((s) => weaveTags(weaveSpell(b, s)));
+  const schools = new Set(known.map((k) => k.school));
+  const themes = new Set(known.map((k) => k.theme).filter((x): x is string => !!x));
+  return pool.filter((t) => { const g = weaveTags(t); return schools.has(g.school) || (!!g.theme && themes.has(g.theme)); });
+}
+/** Draw a level-up list with the day's roll: counts[tier] spells at random from what a pick may give (picks.check, mode 'pick'). */
+function drawOffer(b: Book, c: Character, r: DayRoll, redraw = false) {
+  const w = weaveRulesOf(b);
+  const chk = w?.picks?.on && w.picks.mode === 'pick' ? w.picks.check : null;
+  const pk = picksOf(b, c);
+  if (!w || !chk?.on || !pk || pk.left < 1) return null;
+  const tier = (w.lore?.dcs ?? [10, 15, 20, 25]).filter((x) => r.total >= x).length;
+  const count = Math.max(1, chk.counts[Math.min(tier, chk.counts.length - 1)] ?? 3);
+  const pool = pickPool(b, c, pk.cap, pk.from).map((t) => t.id);
+  for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+  c.pickOffer = { ...r, ids: pool.slice(0, count), taken: 0 };
+  const all = spellMap(b);
+  log(c, { kind: 'study', note: `Level-up recipes${redraw ? ', a new list' : ''}: ${c.pickOffer.ids.length} came to mind (Arcana ${r.total}): ${c.pickOffer.ids.map((x) => all.get(x)?.name ?? x).join(', ')}` });
+  return c.pickOffer;
+}
 
 export function benchState(b: Book, c: Character): BenchState {
   const w = weaveRulesOf(b);
@@ -231,46 +311,145 @@ export function benchState(b: Book, c: Character): BenchState {
   const used = c.weavesUsed ?? 0;
   const list = c.weaves ?? [];
   const perDay = w ? weavesPerDay(w, intOf(c)) : 0;
+  const picks = (() => {
+    const pk = picksOf(b, c);
+    if (!pk || !w) return null;
+    const all_ = pk.left > 0 && pk.mode !== 'random' ? pickPool(b, c, pk.cap, pk.from).map((t) => t.id) : [];
+    const chk = pk.mode === 'pick' && w.picks.check?.on ? w.picks.check : null;
+    const offer = chk && pk.left > 0 ? c.pickOffer ?? null : null;
+    const left_ = offer ? offer.ids.filter((x) => all_.includes(x)) : [];
+    return { ...pk, options: chk ? left_ : all_, ...(chk ? { check: { ability: 'arcana', bonus: arcanaOf(c).bonus, counts: chk.counts, dcs: w.lore?.dcs ?? [10, 15, 20, 25], pool: all_.length, offer: offer && left_.length ? { d20: offer.d20, bonus: offer.bonus, total: offer.total, shown: left_.length, taken: offer.taken } : null } } : {}) };
+  })();
   return {
-    on: !!w, perRest: perDay ?? 0, limit: w?.limit ?? 'int', used, left: w ? (perDay ? Math.max(0, perDay - used) : null) : 0, step: w?.step ?? 1, openLevel: w?.openLevel ?? 0, cap: highest(c),
+    on: !!w, sideways: w?.sideways !== false, perRest: perDay ?? 0, limit: w?.limit ?? 'int', used, left: w ? (perDay ? Math.max(0, perDay - used) : null) : 0, step: w?.step ?? 1, openLevel: w?.openLevel ?? 0, cap: highest(c),
     mana: !!w?.mana, manaNow: manaNow(c, rulesOf(b)), costs: costsOf(b), catalyst: w?.catalyst !== false, items: w?.catalyst !== false ? (c.items ?? []).map((x) => ({ ...x })) : [],
-    found: list.filter((x) => x.result).map((x) => ({ id: x.id, a: nm(x.a), b: nm(x.b), spellId: x.result!, name: nm(x.result!), level: all.get(x.result!)?.level ?? 0, learned: known.has(x.result!) })),
-    tried: list.filter((x) => !x.result).map((x) => ({ id: x.id, a: nm(x.a), b: nm(x.b), hint: x.hint })),
+    found: list.filter((x) => x.result).map((x) => (x.pick
+      ? { id: x.id, a: x.hint || 'Level-up recipe', b: '', pick: true, spellId: x.result!, name: nm(x.result!), level: all.get(x.result!)?.level ?? 0, learned: known.has(x.result!), at: x.at }
+      : { id: x.id, a: nm(x.a), b: nm(x.b), aId: x.a, bId: x.b, ...(x.c ? { c: nm(x.c), cId: x.c } : {}), catalyst: x.cat ?? null, at: x.at, spellId: x.result!, name: nm(x.result!), level: all.get(x.result!)?.level ?? 0, learned: known.has(x.result!), way: x.way ?? 'up' })),
+    tried: list.filter((x) => !x.result).map((x) => ({ id: x.id, a: nm(x.a), b: nm(x.b), ...(x.c ? { c: nm(x.c) } : {}), hint: x.hint, at: x.at, way: x.way ?? 'up', catalyst: x.cat ?? null, arcana: x.arcana ?? null })),
+    mighty: w && w.mighty?.on !== false ? { from: w.mighty?.from ?? 9, names: w.mighty?.names !== false } : null,
+    cost: w?.cost ?? null, highUsed: c.weavesHigh ?? 0,
+    picks,
+    lore: w && w.lore?.on !== false ? { ...arcanaOf(c), dcs: w.lore?.dcs ?? [10, 15, 20, 25], today: c.dayArcana ?? null } : null,
   };
 }
 
-/** Weave two known spells. A pair that found a recipe gives it again for free; a miss may be tried again later. */
-export function weaveAt(b: Book, c: Character, aId: string, bId: string, catalystId: string | null = null): WeaveOutcome {
+/** The day's Arcana roll, taken first on the bench; draws the level-up list when there is none yet or one was picked from. */
+export function dayArcanaAt(b: Book, c: Character, o: { d20?: number | null; bonus?: number | null }): { bench: BenchState } {
+  const w = weaveRulesOf(b);
+  if (!w || w.lore?.on === false) throw new Error('The bench takes no Arcana roll here');
+  if (c.dayArcana) throw new Error("Today's Arcana roll is already made; a new one after a long rest");
+  const day = dayRoll(c, o);
+  if (!c.pickOffer || c.pickOffer.taken > 0) drawOffer(b, c, day, !!c.pickOffer);
+  return { bench: benchState(b, c) };
+}
+
+/** The level-up list with the day's roll: drawn only when there is none yet or nothing on it is left to take. */
+export function pickRollAt(b: Book, c: Character, o: { d20?: number | null; bonus?: number | null }): { bench: BenchState } {
+  const w = weaveRulesOf(b);
+  const chk = w?.picks?.on && w.picks.mode === 'pick' ? w.picks.check : null;
+  if (!w || !chk?.on) throw new Error('Level-up picks need no roll here');
+  const pk = picksOf(b, c)!;
+  if (pk.left < 1) throw new Error(`No level-up recipes left: ${pk.earned} earned by level ${pk.level}, ${pk.used} taken`);
+  const avail = new Set(pickPool(b, c, pk.cap, pk.from).map((t) => t.id));
+  if (c.pickOffer && c.pickOffer.ids.some((x) => avail.has(x))) throw new Error(c.pickOffer.taken > 0 ? 'Weave to draw a new list: pick from this one until then' : 'Pick from the spells that came to mind');
+  drawOffer(b, c, dayRoll(c, o), !!c.pickOffer);
+  return { bench: benchState(b, c) };
+}
+
+/** Take a level-up recipe: `spellId` (mode 'pick'), `tag` a school or theme (mode 'theme'), or nothing (mode 'random'). */
+export function pickAt(b: Book, c: Character, o: { spellId?: string; tag?: string; catalyst?: string | null }): { result: { spellId: string; name: string; level: number }; bench: BenchState } {
+  const w = weaveRulesOf(b);
+  if (!w?.picks?.on) throw new Error('Level-up recipes are off');
+  const pk = picksOf(b, c)!;
+  if (pk.left < 1) throw new Error(`No level-up recipes left: ${pk.earned} earned by level ${pk.level}, ${pk.used} taken`);
+  let catalyst: Catalyst | null = null;
+  if (o.catalyst) { const it = (c.items ?? []).find((x) => x.id === o.catalyst); if (!it) throw new Error('That item is not one this character carries'); catalyst = it; }
+  const pool = pickPool(b, c, pk.cap, pk.from);
+  const fine = (t: WeaveSpell) => !t.cost || fitsComponent(t.cost, catalyst);
+  let got: WeaveSpell | undefined;
+  if (w.picks.mode === 'pick') {
+    const sp = spellMap(b).get(String(o.spellId ?? ''));
+    if (!sp) throw new Error('Pick a spell');
+    got = pool.find((t) => t.id === sp.id);
+    if (w.picks.check?.on) {
+      if (!c.pickOffer) throw new Error('Roll first: the check shows which spells come to mind');
+      if (!c.pickOffer.ids.includes(sp.id)) throw new Error(`${sp.name} is not on the list that came to mind`);
+    }
+    if (!got) throw new Error(`${sp.name} can't be picked: it must be a spell they can cast (level ${pk.cap} or lower, above the open levels) that they don't know or have a recipe for yet${pk.from === 'near' ? ', sharing a school or theme with a spell they know' : ''}`);
+    if (!fine(got)) throw new Error(`${got.name} wants ${got.cost!.what} worth ${got.cost!.gp.toLocaleString('en-US')}+ GP laid on the bench as a catalyst`);
+  } else {
+    const tag = String(o.tag ?? '').trim().toLowerCase();
+    if (w.picks.mode === 'theme' && !tag) throw new Error('Pick a school or a theme');
+    const inTag = w.picks.mode === 'theme' ? pool.filter((t) => { const g = weaveTags(t); return g.school.toLowerCase() === tag || (g.theme ?? '').toLowerCase() === tag; }) : pool;
+    const ok = inTag.filter(fine);
+    if (!ok.length) throw new Error(inTag.length ? 'Every spell left there wants a costly catalyst on the bench' : 'Nothing left to learn there at a level they can cast');
+    got = ok[Math.floor(Math.random() * ok.length)];
+  }
+  if (w.picks.mode === 'pick' && w.picks.check?.on && c.pickOffer) { c.pickOffer.ids = c.pickOffer.ids.filter((x) => x !== got!.id); c.pickOffer.taken += 1; }
+  c.weaves ??= [];
+  c.weaves.push({ id: newId('wv_'), a: 'pick', b: `pick:${pk.used + 1}:${got.id}`, result: got.id, hint: `Level-up recipe${w.picks.mode === 'theme' ? ` (${o.tag})` : w.picks.mode === 'random' ? ' (random)' : ''}`, at: now(), pick: true });
+  log(c, { kind: 'study', note: `Level-up recipe: ${got.name}${catalyst ? ` with ${catalyst.name}` : ''}` });
+  return { result: { spellId: got.id, name: got.name, level: got.level }, bench: benchState(b, c) };
+}
+
+/**
+ * Weave known spells: Reach higher (a level up) or Branch sideways (the level of the higher of the two), with a third
+ * spell for the mighty ones. A pair that found a recipe gives it again for free; a miss is read with the day's Arcana roll.
+ */
+export function weaveAt(b: Book, c: Character, aId: string, bId: string, catalystId: string | null = null, wayIn: WeaveWay = 'up', cId: string | null = null, o: { d20?: number | null; bonus?: number | null } = {}): WeaveOutcome {
   const w = weaveRulesOf(b);
   if (!w) throw new Error('The Weaving bench is off');
   const all = spellMap(b);
   const known = new Set(c.known.map((k) => k.id));
-  const [a, bb] = [aId, bId].map((id) => { const s = all.get(id); if (!s || !known.has(id)) throw new Error(`${s?.name ?? 'That spell'} is not one this character knows`); return s; });
-  if (a.id === bb.id) throw new Error('Lay two different spells on the bench');
+  const get = (id: string) => { const s = all.get(id); if (!s || !known.has(id)) throw new Error(`${s?.name ?? 'That spell'} is not one this character knows`); return s; };
+  const [a, bb] = [get(aId), get(bId)];
+  const t3 = cId ? get(cId) : null;
+  if (a.id === bb.id || (t3 && (t3.id === a.id || t3.id === bb.id))) throw new Error('Lay different spells on the bench');
+  const way: WeaveWay = w.sideways === false ? 'up' : weaveWay(wayIn);
   c.weaves ??= [];
-  const key = pairKey(a.id, bb.id);
-  const before = c.weaves.find((x) => pairKey(x.a, x.b) === key);
-  if (before?.result) return { again: true, result: { spellId: before.result, name: all.get(before.result)?.name ?? before.result, level: all.get(before.result)?.level ?? 0 }, hint: before.hint, bench: benchState(b, c) };
+  const key = pairKey(a.id, bb.id, way, t3?.id ?? null);
+  const before = c.weaves.find((x) => !x.pick && keyOf(x) === key);
+  if (before?.result) return { again: true, way, result: { spellId: before.result, name: all.get(before.result)?.name ?? before.result, level: all.get(before.result)?.level ?? 0 }, hint: before.hint, bench: benchState(b, c) };
   const perDay = weavesPerDay(w, intOf(c));
-  if (perDay && (c.weavesUsed ?? 0) >= perDay) throw new Error(`No weaves left today: ${perDay} a day${w.limit !== 'fixed' && intOf(c) !== null ? ' (INT modifier + 1)' : ''}, back on a long rest`);
+  const usedNow = c.weavesUsed ?? 0;
+  if (perDay && usedNow >= perDay) throw new Error(`No weaves left today: ${perDay} a day${w.limit !== 'fixed' && intOf(c) !== null ? ' (INT modifier + 1)' : ''}, back on a long rest`);
+  const cap = highest(c);
+  // A try toward a high level uses 2 weaves (all of them, for a character with fewer), and the highest once a day.
+  const reach = weaveReach(a, bb, cap, w, way);
+  const spend = perDay ? Math.min(perDay, weavesFor(reach, w.cost)) : weavesFor(reach, w.cost);
+  const high = !!w.cost && reach >= w.cost.oncePerDayFrom;
+  if (perDay && usedNow + spend > perDay) throw new Error(`A weave toward level ${reach} takes ${spend} weaves; you have ${perDay - usedNow} left today`);
+  if (high && (c.weavesHigh ?? 0) >= 1) throw new Error(`One weave toward level ${w.cost!.oncePerDayFrom} or higher a day: try again after a long rest`);
   let catalyst: Catalyst | null = null;
   if (catalystId) { const it = (c.items ?? []).find((x) => x.id === catalystId); if (!it) throw new Error('That item is not one this character carries'); catalyst = it; }
   // The weave's price: the mana of a spell of the level it reaches (nothing when only open levels are in reach).
-  const reach = weaveReach(a, bb, highest(c), w);
   const price = w.mana && reach > w.openLevel ? costsOf(b)[reach] ?? 0 : 0;
   const have = manaNow(c, rulesOf(b));
   if (price && have < price) throw new Error(`Not enough mana: weaving toward level ${reach} costs ${price}, you have ${have}. Weave after a long rest.`);
-  // Open levels need no weave; spells a recipe teaches come by the recipe; known and found ones are not found twice.
-  const seen = new Set([...known, ...c.weaves.map((x) => x.result).filter((x): x is string => !!x)]);
-  const pool = spells(b).filter((s) => s.level > w.openLevel && !seen.has(s.id) && !b.recipes.some((r) => r.result === s.id)).map((s) => weaveSpell(b, s));
-  const out = weaveSpells(weaveSpell(b, a), weaveSpell(b, bb), pool, highest(c), w, catalyst);
-  c.weavesUsed = (c.weavesUsed ?? 0) + 1;
+  const pool = weavePool(b, c, w.openLevel).map((s) => weaveSpell(b, s));
+  const out = weaveSpells(weaveSpell(b, a), weaveSpell(b, bb), pool, cap, w, catalyst, way, t3 ? weaveSpell(b, t3) : null, w.mighty ?? null);
+  // The day's Arcana roll reads a miss: the better the roll, the more it tells.
+  const day = w.lore?.on !== false ? dayRoll(c, o) : null;
+  let lore: WeaveOutcome['lore'] = null;
+  let hint = out.hint ?? '';
+  if (!out.result && day) {
+    const told = loreHint(out.hint, out.near, day.total, w.lore?.dcs ?? [10, 15, 20, 25]);
+    lore = { d20: day.d20, bonus: day.bonus, total: day.total, tier: told.tier };
+    hint = told.hint;
+  }
+  c.weavesUsed = usedNow + spend;
+  if (high) c.weavesHigh = (c.weavesHigh ?? 0) + 1;
   if (price) c.mana = have - price;
-  const row: Weave = { id: before?.id ?? newId('wv_'), a: a.id, b: bb.id, result: out.result?.id ?? null, hint: out.hint ?? '', at: now() };
+  const row: Weave = { id: before?.id ?? newId('wv_'), a: a.id, b: bb.id, ...(t3 ? { c: t3.id } : {}), way, cat: catalyst?.name ?? null, arcana: lore?.total ?? null, result: out.result?.id ?? null, hint, at: now() };
   if (before) Object.assign(before, row); else c.weaves.push(row);
   const withC = catalyst ? ` with ${catalyst.name}` : '';
-  log(c, { kind: 'study', ...(price ? { amount: -price } : {}), note: `${out.result ? `Wove ${a.name} + ${bb.name}${withC}: found the recipe of ${out.result.name}` : `Wove ${a.name} + ${bb.name}${withC}: nothing (${out.hint})`}${price ? ` (${price} mana)` : ''}` });
-  return { again: false, mana: price, result: out.result ? { spellId: out.result.id, name: out.result.name, level: out.result.level } : null, hint: out.hint ?? '', bench: benchState(b, c) };
+  const names = `${a.name} + ${bb.name}${t3 ? ` + ${t3.name}` : ''}${withC}`;
+  log(c, { kind: 'study', ...(price ? { amount: -price } : {}), note: `${way === 'side' ? '(sideways) ' : ''}${out.result ? `Wove ${names}: found the recipe of ${out.result.name}` : `Wove ${names}: nothing (${hint})`}${price ? ` (${price} mana)` : ''}` });
+  // A weave draws a new level-up list once a pick was taken from the last one (or there is none yet).
+  if (day && (!c.pickOffer || c.pickOffer.taken > 0)) drawOffer(b, c, day, !!c.pickOffer);
+  const wantsThird = !out.result && out.near?.kind === 'third' && (!lore || lore.tier >= 2);
+  return { again: false, way, lore, wantsThird, spent: spend, mana: price, result: out.result ? { spellId: out.result.id, name: out.result.name, level: out.result.level } : null, hint, bench: benchState(b, c) };
 }
 
 /**
@@ -571,6 +750,8 @@ export function rest(b: Book, c: Character, kind: 'short' | 'long') {
     c.mana = null;
     for (const x of c.studies) x.waitLongRest = false;
     c.weavesUsed = 0;
+    c.weavesHigh = 0;
+    c.dayArcana = null;
   }
   log(c, { kind: 'rest', note: kind === 'long' ? `Long rest: mana full (${poolMax(c, r)})` : 'Short rest' });
 }
