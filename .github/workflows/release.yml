@@ -104,7 +104,7 @@ jobs:
           for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
             printf '%s<<EOF\n%s\nEOF\n' "$v" "${!v}" >> "$GITHUB_ENV"
           done
-      - name: Build (Linux: AppImage and deb)
+      - name: Build (Linux, AppImage and deb)
         if: matrix.kind == 'linux'
         run: |
           cd desktop && npx tauri build --bundles appimage,deb
