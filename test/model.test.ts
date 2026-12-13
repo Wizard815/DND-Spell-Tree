@@ -199,7 +199,11 @@ test('Model: a weave needs mana; a gold-cost spell takes a catalyst on the bench
   assert.equal(cast(off, c, id('Revivify')).component, null);
 });
 
-test('Model: offline bench: Branch sideways stays at the level, the day Arcana roll reads a miss, level-up recipes from a rolled list', () => {
+test('Model: offline bench: Branch sideways stays at the level, the day Arcana roll reads a miss, level-up recipes from a rolled list', (t) => {
+  // The level-up list is drawn at random and the pick changes what a weave can find
+  // (some finds want a catalyst), so the draw is seeded to keep the test the same each run.
+  let seed = 7;
+  t.mock.method(Math, 'random', () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; });
   const b = emptyBook();
   const id = (n: string) => spells(b).find((s) => s.name === n)!.id;
   const c = newCharacter('Mira', { level: 5, casterLevels: { full: 5 }, score: 16, castingAbility: 'int' });
