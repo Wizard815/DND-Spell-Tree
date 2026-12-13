@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The bundled Manaweave page: core window basics, opening links in the browser, and saving a backup file.",
+  "windows": ["main"],
+  "permissions": ["core:default", "opener:allow-open-url", "allow-save-file"]
+}
