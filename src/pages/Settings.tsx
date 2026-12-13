@@ -6,13 +6,8 @@ import { importProfile, importSpells, normalizeBook, SRD_ATTRIBUTION, spellSourc
 import type { Store } from '../local/store.ts';
 import { signIn, type Link } from '../alexandria/client.ts';
 import Requirements from './Requirements.tsx';
+import { saveText } from '../native.ts';
 
-function download(name: string, data: unknown) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
-  const a = document.createElement('a');
-  a.href = url; a.download = name; a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 const readFile = (f: File) => f.text();
 
 export default function SettingsPage({ store, link, setLink, focus }: { store: Store; link: Link | null; setLink: (l: Link | null) => void; focus?: string | null }) {
@@ -20,6 +15,8 @@ export default function SettingsPage({ store, link, setLink, focus }: { store: S
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
   const [rules, setRules] = useState(() => JSON.stringify(b.rules ?? {}, null, 2));
+  const [paste, setPaste] = useState('');
+  const loadBook = (txt: string) => { const n = normalizeBook(JSON.parse(txt)); store.replace(n); return `Loaded ${n.characters.length} character${n.characters.length === 1 ? '' : 's'}.`; };
   const [costs, setCosts] = useState(() => (b.costs ?? PLAN_COSTS).join(', '));
   const run = async (f: () => Promise<string> | string) => { setErr(''); setMsg(''); try { setMsg(await f()); } catch (e: any) { setErr(String(e?.message ?? e)); } };
 
@@ -33,13 +30,20 @@ export default function SettingsPage({ store, link, setLink, focus }: { store: S
         <h3>Save and move</h3>
         <p className="muted">Everything lives on this device. Save it to a file to keep a copy or move it to another device.</p>
         <div className="row">
-          <button type="button" className="btn" onClick={() => download('spell-tree.json', b)}>Save to a file</button>
+          <button type="button" className="btn" onClick={() => run(() => saveText('spell-tree.json', JSON.stringify(b, null, 2)))}>Save to a file</button>
           <label className="btn">Open a file<input type="file" accept="application/json,.json" hidden onChange={(e) => {
             const f = e.target.files?.[0]; if (!f) return;
-            run(async () => { const n = normalizeBook(JSON.parse(await readFile(f))); store.replace(n); return `Loaded ${n.characters.length} character${n.characters.length === 1 ? '' : 's'}.`; });
+            run(async () => loadBook(await readFile(f)));
             e.target.value = '';
           }} /></label>
         </div>
+        <details>
+          <summary>Paste a backup instead</summary>
+          <div className="stack tight">
+            <textarea aria-label="Backup text" rows={4} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder="Paste the text of a saved backup here" />
+            <div className="row"><button type="button" className="btn" disabled={!paste.trim()} onClick={() => run(() => { const m = loadBook(paste); setPaste(''); return m; })}>Load it</button></div>
+          </div>
+        </details>
       </section>
 
       <section className="card stack">

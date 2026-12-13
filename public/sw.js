@@ -1,6 +1,6 @@
 // Offline: keep each file the app loads, serve it when the network is gone.
 // The app's own data is in localStorage and never goes through here.
-const CACHE = 'spelltree-v1';
+const CACHE = 'spelltree-v2';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', (e) => {

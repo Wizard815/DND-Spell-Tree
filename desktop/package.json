@@ -1,0 +1,15 @@
+{
+  "name": "manaweave-app",
+  "private": true,
+  "description": "Manaweave as an installed app (Tauri 2): Windows, macOS, Linux and Android. The same web app, bundled, works with no network.",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "android": "tauri android build --apk",
+    "icons": "tauri icon ../public/icon.svg",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.5.0"
+  }
+}

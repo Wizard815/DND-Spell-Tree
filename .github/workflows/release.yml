@@ -1,0 +1,204 @@
+name: Release
+
+# Builds Manaweave for every place it runs and, on a version tag (v*) or a manual
+# run with "publish", attaches them to a GitHub Release:
+#   Windows setup (.exe), macOS universal (.dmg), Linux (.AppImage, .deb),
+#   Android (.apk) and the web app as a zip for any static host.
+# A pull request that touches the app shell builds them all without publishing.
+# The version comes from package.json; a tag must match it (v0.1.0 for 0.1.0).
+#
+# Nothing here needs a secret. Optional secrets add signing:
+#   macOS:   APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY,
+#            APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID (sign and notarise)
+#   Android: ANDROID_KEYSTORE_BASE64, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD, ANDROID_STORE_PASSWORD
+#            (without them the APK is signed with a throwaway key: it installs, but an
+#            update only installs over it if it was signed with the same key)
+
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths: ['desktop/**', '.github/workflows/release.yml']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Create the GitHub Release (otherwise only build and keep the files as workflow artifacts)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  NODE_VERSION: '22'
+
+jobs:
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.m.outputs.version }}
+      prerelease: ${{ steps.m.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: m
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          case "$version" in 0.*|*-*) echo "prerelease=true" >> "$GITHUB_OUTPUT";; *) echo "prerelease=false" >> "$GITHUB_OUTPUT";; esac
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "v$version" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match package.json v$version"; exit 1
+          fi
+
+  web:
+    needs: meta
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - run: npm ci && npm run build
+      - run: mkdir -p out && cd dist && zip -qr "../out/Manaweave-${{ needs.meta.outputs.version }}-web.zip" .
+      - uses: actions/upload-artifact@v4
+        with: { name: web, path: out/*, if-no-files-found: error }
+
+  desktop:
+    needs: meta
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, kind: linux }
+          - { os: windows-latest, kind: windows }
+          - { os: macos-latest, kind: macos }
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+      HAS_APPLE: ${{ secrets.APPLE_CERTIFICATE != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.kind == 'macos' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - uses: swatinem/rust-cache@v2
+        with: { workspaces: desktop/src-tauri }
+      - name: Linux libraries
+        if: matrix.kind == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libssl-dev patchelf
+      - name: Install
+        run: npm ci && cd desktop && npm install --no-audit --no-fund
+      - name: Apple signing (only if the secrets exist)
+        if: matrix.kind == 'macos' && env.HAS_APPLE == 'true'
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            printf '%s<<EOF\n%s\nEOF\n' "$v" "${!v}" >> "$GITHUB_ENV"
+          done
+      - name: Build (Linux: AppImage and deb)
+        if: matrix.kind == 'linux'
+        run: |
+          cd desktop && npx tauri build --bundles appimage,deb
+          mkdir -p ../out && b=src-tauri/target/release/bundle
+          cp $b/appimage/*.AppImage "../out/Manaweave-$VERSION-linux-x86_64.AppImage"
+          cp $b/deb/*.deb "../out/Manaweave-$VERSION-linux-amd64.deb"
+      - name: Build (Windows, NSIS setup)
+        if: matrix.kind == 'windows'
+        shell: bash
+        run: |
+          cd desktop && npx tauri build --bundles nsis
+          mkdir -p ../out
+          cp src-tauri/target/release/bundle/nsis/*-setup.exe "../out/Manaweave-$VERSION-windows-x64-setup.exe"
+      - name: Build (macOS, universal dmg)
+        if: matrix.kind == 'macos'
+        run: |
+          cd desktop && npx tauri build --target universal-apple-darwin --bundles dmg
+          mkdir -p ../out
+          cp src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg "../out/Manaweave-$VERSION-macos-universal.dmg"
+      - uses: actions/upload-artifact@v4
+        with: { name: 'desktop-${{ matrix.kind }}', path: out/*, if-no-files-found: error }
+
+  android:
+    needs: meta
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+      HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: android-actions/setup-android@v3
+        with:
+          # The old 'tools' package (its default) is gone from Google's SDK list.
+          packages: platform-tools
+      - name: Android platform, build tools and NDK
+        run: |
+          sdkmanager "platforms;android-34" "build-tools;34.0.0" "ndk;26.1.10909125"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/26.1.10909125" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+      - uses: swatinem/rust-cache@v2
+        with: { workspaces: desktop/src-tauri }
+      - name: Install
+        run: npm ci && cd desktop && npm install --no-audit --no-fund
+      - name: Android project (made fresh each build) and its icons
+        run: cd desktop && npx tauri android init --ci && npx tauri icon ../public/icon.svg
+      - name: Build the APK
+        run: cd desktop && npx tauri android build --apk --ci
+      - name: Sign it (the real key if the secrets exist, otherwise a throwaway one)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+        run: |
+          tools="$ANDROID_HOME/build-tools/34.0.0"
+          apk="$(find desktop/src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' | head -n1)"
+          test -n "$apk"
+          if [ "$HAS_KEYSTORE" = "true" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > release.keystore
+            alias="$KEY_ALIAS"; kp="$KEY_PASSWORD"; sp="$STORE_PASSWORD"
+          else
+            keytool -genkeypair -keystore release.keystore -storepass manaweave-debug -keypass manaweave-debug \
+              -alias manaweave-debug -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Manaweave debug key"
+            alias=manaweave-debug; kp=manaweave-debug; sp=manaweave-debug
+            echo "::warning::No Android keystore secrets: the APK is signed with a throwaway key."
+          fi
+          mkdir -p out
+          "$tools/zipalign" -f -p 4 "$apk" aligned.apk
+          "$tools/apksigner" sign --ks release.keystore --ks-key-alias "$alias" --ks-pass "pass:$sp" --key-pass "pass:$kp" \
+            --out "out/Manaweave-$VERSION-android.apk" aligned.apk
+          "$tools/apksigner" verify "out/Manaweave-$VERSION-android.apk"
+      - uses: actions/upload-artifact@v4
+        with: { name: android, path: out/*, if-no-files-found: error }
+
+  release:
+    needs: [meta, web, desktop, android]
+    if: github.ref_type == 'tag' || inputs.publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - run: ls -l out
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.meta.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: Manaweave ${{ needs.meta.outputs.version }}
+          generate_release_notes: true
+          prerelease: ${{ needs.meta.outputs.prerelease == 'true' }}
+          fail_on_unmatched_files: true
+          files: out/*

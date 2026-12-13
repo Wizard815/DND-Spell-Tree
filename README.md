@@ -98,6 +98,42 @@ from its class list. Change any of it on the Character page. A demo build
 (`VITE_DEMO=1 npx vite build --outDir dist-demo`) starts with one already
 made.
 
+## Get the app
+
+Manaweave runs anywhere. The spells, the tree and every rule are inside, so
+it needs no network and no server. Each device keeps its own characters:
+move them with Settings → Save to a file / Open a file.
+
+| Where | How |
+| --- | --- |
+| Windows | `Manaweave-<version>-windows-x64-setup.exe` from the Releases page |
+| macOS | `Manaweave-<version>-macos-universal.dmg` (Apple and Intel) |
+| Linux | `.AppImage` (any distro: make it executable and run it) or `.deb` |
+| Android | `Manaweave-<version>-android.apk` (allow installs from your browser or files app) |
+| iPhone and iPad | open the web app in Safari, Share → Add to Home Screen |
+| Any browser | the GitHub Pages site, or `Manaweave-<version>-web.zip` on any static host. Chrome and Edge offer Install in the address bar |
+
+The apps aren't signed yet, so Windows SmartScreen says "unknown publisher"
+(More info → Run anyway) and macOS asks you to open it with right-click →
+Open the first time. The Android app on a phone saves a backup to the
+clipboard, since it has no Save dialog.
+
+`.github/workflows/release.yml` builds all of them. It runs on a version tag
+(`v0.1.0`, matching `package.json`), and by hand from the Actions tab, where
+"publish" makes the GitHub Release. A pull request that touches `desktop/`
+builds them too, without publishing. Optional signing secrets are listed at
+the top of the workflow.
+
+To build the app on your own computer (needs [Rust](https://rustup.rs) and
+the [Tauri prerequisites](https://tauri.app/start/prerequisites/)):
+
+```bash
+cd desktop && npm install
+npm run dev        # the app window, live from the code
+npm run build      # an installer for this computer in src-tauri/target/release/bundle/
+npx tauri android init && npm run android   # an APK (needs the Android SDK and NDK)
+```
+
 ## Run it
 
 ```bash
@@ -115,7 +151,8 @@ to GitHub Pages from main (Settings → Pages → Source: GitHub Actions).
 
 Settings → Connect to Alexandria: the server address, your username and
 password, then a world. The server must allow this app's address in
-`ALX_CORS_ORIGINS` (for GitHub Pages: `https://wizard815.github.io`).
+`ALX_CORS_ORIGINS` (for GitHub Pages: `https://wizard815.github.io`; for the
+installed apps: `tauri://localhost,http://tauri.localhost`).
 
 Alexandria's Codex is the main copy. The tree view and Weaving bench
 (`src/tree/`), the roll prompt (`src/ui/DiceRoll.tsx`), the rules engine
