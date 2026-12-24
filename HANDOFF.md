@@ -2,9 +2,8 @@
 
 Written 2026-12-24. Read this first if you are a model or person picking the work up cold.
 
-**Start from the branch `handoff`.** `main` holds only the license. The whole app is PR #1
-(`claude/project-thread-dkzb0d`), merged into `handoff`.
-**The owner asked that PR #1 is not merged into `main` until they say so.**
+**Which branch to start from:** `main`, once the pull request from `handoff` to `main` is merged. Until then, `handoff`,
+which holds the whole app (first written as PR #1). The owner said on 2026-12-24 to merge it.
 
 ## What this is
 
@@ -31,7 +30,7 @@ npm run build && node test/e2e.mjs   # needs Playwright
 
 ## What to do next
 
-1. Ask the owner whether PR #1 can go into `main` (it needs one approving review).
+1. After the merge, close PR #1.
 2. For GitHub Pages: Settings, Pages, Source: GitHub Actions. For app builds: push a tag `v<package.json version>`.
 3. Open idea from the owner: a centre ring of special unlocks on the tree.
 
