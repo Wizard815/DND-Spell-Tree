@@ -1,0 +1,29 @@
+[package]
+name = "manaweave"
+version = "0.1.0"
+description = "Manaweave spell tree app"
+edition = "2021"
+rust-version = "1.77"
+
+[lib]
+name = "manaweave_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2.5", features = [] }
+# "Save to a file" opens the system's Save dialog on computers (src/lib.rs save_file).
+tauri-plugin-dialog = "2"
+# Links (a spell's book page, the GitHub page) open in the normal browser.
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true
