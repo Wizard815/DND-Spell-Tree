@@ -32,16 +32,19 @@ npm run build && node test/e2e.mjs   # needs Playwright
 The owner's rule, 2026-12-25:
 
 - **Start from `handoff`.** Make a new branch from it and open your pull request into `handoff`, not `main`.
-- **Claude merges, local models do not.** Claude merges pull requests into `handoff`, and the next work builds on that.
-- **`main` gets only what the owner has approved.** Claude takes an approved pull request there, then brings `handoff` level
-  with `main` again. `handoff` can hold work that is not approved yet, so approving one pull request does not move the rest of
-  it: Claude carries over only that pull request's own commits. Keep each pull request to one change, so this stays easy.
+- **Local models build this project from now on.** Claude is no longer on it day to day, and joins only when the owner asks.
+- **The owner merges into `handoff`**, unless the owner has told you that you may. While one pull request waits, take the next
+  task on its own branch from `handoff`. If it needs the waiting work, branch from that work and say so in the pull request.
+- **`main` gets only what the owner has approved.** `handoff` can hold work that is not approved yet, so an approved pull
+  request goes there with its own commits only, on a pull request of its own. After that, `main` is merged back into `handoff`.
+  Do this only when the owner asks you to. Keep each pull request to one change, so it stays easy.
 - Never push straight to `handoff` or `main`, and never go around the review rule.
 
 ## What to do next
 
-1. For GitHub Pages: Settings, Pages, Source: GitHub Actions. For app builds: push a tag `v<package.json version>`.
-2. Open idea from the owner: a centre ring of special unlocks on the tree.
+1. Only the owner can do these. For GitHub Pages: Settings, Pages, Source: GitHub Actions. For app builds: push a tag `v<package.json version>`.
+2. **Planned, not started:** a centre ring of special unlocks on the tree (`src/tree/TreeGraph.tsx`). The owner has not picked the
+   unlocks yet, so ask first. Nothing else is open here.
 
 ## Rules and traps
 
