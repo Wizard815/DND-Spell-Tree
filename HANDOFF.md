@@ -2,8 +2,7 @@
 
 Written 2026-12-24. Read this first if you are a model or person picking the work up cold.
 
-**Which branch to start from:** `main`, once the pull request from `handoff` to `main` is merged. Until then, `handoff`,
-which holds the whole app (first written as PR #1). The owner said on 2026-12-24 to merge it.
+**Which branch to start from:** `handoff`. Pull requests go into `handoff` too, see "Branches and pull requests". `main` holds what the owner has approved.
 
 ## What this is
 
@@ -24,15 +23,25 @@ an [Alexandria](https://github.com/Wizard815/alexandria) world. React + Vite, in
 
 ```bash
 npm ci && npm run dev      # http://localhost:5173
-npm test                   # 11 tests, pass on handoff
+npm test                   # 11 tests, all pass
 npm run build && node test/e2e.mjs   # needs Playwright
 ```
 
+## Branches and pull requests
+
+The owner's rule, 2026-12-25:
+
+- **Start from `handoff`.** Make a new branch from it and open your pull request into `handoff`, not `main`.
+- **Claude merges, local models do not.** Claude merges pull requests into `handoff`, and the next work builds on that.
+- **`main` gets only what the owner has approved.** Claude takes an approved pull request there, then brings `handoff` level
+  with `main` again. `handoff` can hold work that is not approved yet, so approving one pull request does not move the rest of
+  it: Claude carries over only that pull request's own commits. Keep each pull request to one change, so this stays easy.
+- Never push straight to `handoff` or `main`, and never go around the review rule.
+
 ## What to do next
 
-1. After the merge, close PR #1.
-2. For GitHub Pages: Settings, Pages, Source: GitHub Actions. For app builds: push a tag `v<package.json version>`.
-3. Open idea from the owner: a centre ring of special unlocks on the tree.
+1. For GitHub Pages: Settings, Pages, Source: GitHub Actions. For app builds: push a tag `v<package.json version>`.
+2. Open idea from the owner: a centre ring of special unlocks on the tree.
 
 ## Rules and traps
 
